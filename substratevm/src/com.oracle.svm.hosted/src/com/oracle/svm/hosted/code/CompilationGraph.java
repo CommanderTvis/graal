@@ -27,6 +27,7 @@ package com.oracle.svm.hosted.code;
 import org.graalvm.collections.EconomicSet;
 
 import com.oracle.graal.pointsto.flow.AnalysisParsedGraph;
+import com.oracle.graal.pointsto.util.EncodedGraphStore;
 import com.oracle.svm.hosted.meta.HostedMethod;
 
 import jdk.graal.compiler.graph.NodeSourcePosition;
@@ -89,12 +90,13 @@ public final class CompilationGraph {
         }
     }
 
-    private final EncodedGraph encodedGraph;
+    /** The graph, or what stands for it while it is not in the Java heap, see {@link EncodedGraphStore}. */
+    private final Object encodedGraph;
     private final int nodeCount;
     private final EconomicSet<InvokeInfo> invokeInfos;
     private final EconomicSet<AllocationInfo> allocationInfos;
 
-    private CompilationGraph(EncodedGraph encodedGraph, int nodeCount, EconomicSet<InvokeInfo> invokeInfos, EconomicSet<AllocationInfo> allocationInfos) {
+    private CompilationGraph(Object encodedGraph, int nodeCount, EconomicSet<InvokeInfo> invokeInfos, EconomicSet<AllocationInfo> allocationInfos) {
         this.encodedGraph = encodedGraph;
         this.nodeCount = nodeCount;
         this.invokeInfos = invokeInfos;
@@ -117,15 +119,17 @@ public final class CompilationGraph {
             }
         }
 
+        EncodedGraph encodedGraph = GraphEncoder.encodeSingleGraph(graph, AnalysisParsedGraph.HOST_ARCHITECTURE);
         return new CompilationGraph(
-                        GraphEncoder.encodeSingleGraph(graph, AnalysisParsedGraph.HOST_ARCHITECTURE),
+                        ((HostedMethod) graph.method()).wrapped.getUniverse().getEncodedGraphStores().putCompilation(encodedGraph),
                         graph.getNodeCount(),
                         invokeInfos.isEmpty() ? EconomicSet.emptySet() : invokeInfos,
                         allocationInfos.isEmpty() ? EconomicSet.emptySet() : allocationInfos);
     }
 
+    /** Returns the graph, which may have to be read from a file. */
     public EncodedGraph getEncodedGraph() {
-        return encodedGraph;
+        return EncodedGraphStore.resolve(encodedGraph);
     }
 
     public int getNodeCount() {

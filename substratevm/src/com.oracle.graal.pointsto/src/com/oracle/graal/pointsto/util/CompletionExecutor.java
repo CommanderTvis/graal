@@ -180,6 +180,16 @@ public class CompletionExecutor {
         }
     }
 
+    /**
+     * Drops the tasks that were posted since the executor was initialized. For an executor that
+     * is not going to be started again, which would never run them.
+     */
+    public void discardPostedBeforeStart() {
+        if (postedBeforeStart != null) {
+            postedBeforeStart = Collections.synchronizedList(new ArrayList<>());
+        }
+    }
+
     public void start() {
         assert state.get() == State.BEFORE_START : state.get();
 

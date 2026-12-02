@@ -393,9 +393,13 @@ public class InterpreterResolvedJavaField extends InterpreterAnnotated implement
 
     @Override
     public final boolean shouldEnforceInitializerCheck() {
-        // Match HotSpot's bytecode rule: enforce final-field initializer writes for Java 9+ class
-        // files.
-        return getDeclaringClass().getConstantPool().getMajorVersion() >= ClassfileParser.JAVA_9_VERSION;
+        /*
+         * Match HotSpot's bytecode rule: enforce final-field initializer writes for Java 9+ class
+         * files. An image class may have no constant pool: then only a body that was read from its
+         * class file can write the field, and the version of that file decides.
+         */
+        int majorVersion = getDeclaringClass().getClassFileMajorVersion();
+        return majorVersion == 0 || majorVersion >= ClassfileParser.JAVA_9_VERSION;
     }
 
     @Override

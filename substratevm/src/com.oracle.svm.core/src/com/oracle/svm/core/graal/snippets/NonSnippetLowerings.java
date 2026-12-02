@@ -93,6 +93,15 @@ import jdk.graal.compiler.nodes.PiNode;
 import jdk.graal.compiler.nodes.StructuredGraph;
 import jdk.graal.compiler.nodes.ValueNode;
 import jdk.graal.compiler.nodes.calc.AddNode;
+import com.oracle.svm.guest.staging.core.graal.KnownIntrinsics;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
+import jdk.vm.ci.code.CodeUtil;
+import jdk.graal.compiler.core.common.type.StampFactory;
+import jdk.graal.compiler.nodes.calc.IntegerBelowNode;
+import jdk.graal.compiler.nodes.calc.IntegerEqualsNode;
+import jdk.graal.compiler.nodes.calc.ConditionalNode;
+import jdk.graal.compiler.nodes.calc.UnsignedRightShiftNode;
+import jdk.graal.compiler.nodes.calc.SubNode;
 import jdk.graal.compiler.nodes.calc.IsNullNode;
 import jdk.graal.compiler.nodes.calc.MulNode;
 import jdk.graal.compiler.nodes.calc.ZeroExtendNode;
@@ -662,17 +671,57 @@ public abstract class NonSnippetLowerings {
             ValueNode hubEntryOffset = graph.unique(new AddNode(baseOffset, vtableEntryOffset));
             AddressNode entryAddress = graph.unique(new OffsetAddressNode(hub, hubEntryOffset));
             Stamp vtableEntryStamp = relativeCodePointers ? SubstrateMethodRefStamp.offsetNonNull() : SubstrateMethodRefStamp.pointerNonNull();
-            ReadNode vtableEntry = graph.add(new ReadNode(entryAddress, SubstrateBackend.getVTableIdentity(), vtableEntryStamp, BarrierType.NONE, MemoryOrderMode.PLAIN));
+            boolean redirect = redirectsSlotsWithoutCode();
+            Stamp readStamp = redirect ? StampFactory.forKind(wordKind) : vtableEntryStamp;
+            ReadNode vtableEntry = graph.add(new ReadNode(entryAddress, SubstrateBackend.getVTableIdentity(), readStamp, BarrierType.NONE, MemoryOrderMode.PLAIN));
             graph.addBeforeFixed(prependTo, vtableEntry);
+
+            ValueNode entry = vtableEntry;
+            if (redirect) {
+                entry = graph.unique(new FloatingWordCastNode(vtableEntryStamp, redirectSlotWithoutCode(graph, wordKind, vtableEntry, hubEntryOffset, entrySizeValue)));
+            }
 
             ValueNode address;
             if (relativeCodePointers) {
-                address = graph.unique(new MethodOffsetToPointerNode(vtableEntry));
+                address = graph.unique(new MethodOffsetToPointerNode(entry));
             } else {
-                address = vtableEntry;
+                address = entry;
             }
 
             return address;
+        }
+
+        /**
+         * Whether this is code that Ristretto compiles at run time, which can call image methods that
+         * the image has no code for through the dispatch tables of image classes.
+         *
+         * @see CremaSupport#getInvalidDispatchEntryHandler()
+         */
+        private static boolean redirectsSlotsWithoutCode() {
+            return !SubstrateUtil.HOSTED && SubstrateOptions.useRistretto() && RuntimeClassLoading.isSupported();
+        }
+
+        /**
+         * Replaces a slot value that is the invalid-entry or the not-compiled handler with the
+         * interpreter stub for the index of the slot. The stub selects the method from the
+         * interpreter table of the receiver, which runs the body from the class file or the code
+         * that Ristretto compiled from it. Nothing is written to the image heap.
+         */
+        private ValueNode redirectSlotWithoutCode(StructuredGraph graph, JavaKind wordKind, ValueNode slotValue, ValueNode hubEntryOffset, int entrySize) {
+            CremaSupport crema = CremaSupport.singleton();
+            long bias = relativeCodePointers ? KnownIntrinsics.codeBase().rawValue() : 0;
+            ValueNode invalid = ConstantNode.forIntegerKind(wordKind, crema.getInvalidDispatchEntryHandler() - bias, graph);
+            ValueNode notCompiled = ConstantNode.forIntegerKind(wordKind, crema.getMethodNotCompiledHandler() - bias, graph);
+
+            ValueNode tableOffset = graph.unique(new SubNode(hubEntryOffset, ConstantNode.forIntegerKind(wordKind, knownOffsets.getVTableBaseOffset(), graph)));
+            ValueNode index = graph.unique(new UnsignedRightShiftNode(tableOffset, ConstantNode.forInt(CodeUtil.log2(entrySize), graph)));
+            ValueNode stubOffset = graph.unique(new MulNode(index, ConstantNode.forIntegerKind(wordKind, crema.getDispatchStubSize(), graph)));
+            ValueNode stub = graph.unique(new AddNode(ConstantNode.forIntegerKind(wordKind, crema.getDispatchStubBase() - bias, graph), stubOffset));
+
+            ValueNode selected = graph.unique(new ConditionalNode(graph.unique(new IntegerEqualsNode(slotValue, notCompiled)), stub, slotValue));
+            selected = graph.unique(new ConditionalNode(graph.unique(new IntegerEqualsNode(slotValue, invalid)), stub, selected));
+            LogicNode hasStub = graph.unique(new IntegerBelowNode(index, ConstantNode.forIntegerKind(wordKind, crema.getDispatchStubCount(), graph)));
+            return graph.unique(new ConditionalNode(hasStub, selected, slotValue));
         }
     }
 

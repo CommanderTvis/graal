@@ -24,9 +24,13 @@
  */
 package com.oracle.graal.pointsto.heap;
 
+import java.util.AbstractCollection;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.Map;
-import java.util.Set;
+import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.oracle.graal.pointsto.meta.AnalysisType;
@@ -47,8 +51,13 @@ public class ImageHeap {
      * {@link ImageHeapConstant}. Not all objects in this cache are reachable.
      */
     private final ConcurrentHashMap<JavaConstant, /* ImageHeapConstant */ Object> objectsCache;
-    /** Store a mapping from types to object snapshots. */
-    private final Map<AnalysisType, Set<ImageHeapConstant>> reachableObjects;
+    /**
+     * Store a mapping from types to the reachable object snapshots. An object is added only once,
+     * when {@link ImageHeapConstant#markReachable} succeeds, so the snapshots of a type are kept in
+     * a {@link ReachableObjects} list instead of a set, which needs several times more memory per
+     * object.
+     */
+    private final Map<AnalysisType, ReachableObjects> reachableObjects;
 
     /*
      * Note on the idea of merging the heapObjects and typesToObjects maps:
@@ -103,17 +112,78 @@ public class ImageHeap {
         AnalysisError.guarantee(!(previous instanceof ImageHeapConstant) || previous.equals(value), "An ImageHeapConstant: %s is already registered for hosted JavaConstant: %s.", previous, constant);
     }
 
-    public Set<ImageHeapConstant> getReachableObjects(AnalysisType type) {
-        return reachableObjects.getOrDefault(type, Collections.emptySet());
+    /**
+     * Returns the reachable snapshots of the type. Iterating over them while other threads add
+     * snapshots is safe: the iteration sees at least the snapshots that were added before it
+     * started.
+     */
+    public Collection<ImageHeapConstant> getReachableObjects(AnalysisType type) {
+        Collection<ImageHeapConstant> objects = reachableObjects.get(type);
+        return objects == null ? Collections.emptyList() : objects;
     }
 
-    public Map<AnalysisType, Set<ImageHeapConstant>> getReachableObjects() {
+    public Map<AnalysisType, ? extends Collection<ImageHeapConstant>> getReachableObjects() {
         return reachableObjects;
     }
 
-    public boolean addReachableObject(AnalysisType type, ImageHeapConstant heapObj) {
+    /**
+     * Records a snapshot that has just become reachable. Must be called at most once per snapshot,
+     * i.e., only by the thread for which {@link ImageHeapConstant#markReachable} succeeded.
+     */
+    public void addReachableObject(AnalysisType type, ImageHeapConstant heapObj) {
         assert heapObj.isReachable() : heapObj;
-        Set<ImageHeapConstant> objectSet = reachableObjects.computeIfAbsent(type, t -> ConcurrentHashMap.newKeySet());
-        return objectSet.add(heapObj);
+        reachableObjects.computeIfAbsent(type, t -> new ReachableObjects()).add(heapObj);
+    }
+
+    /**
+     * An append-only list that can be iterated while other threads append to it. Additions are
+     * serialized by the lock of the list. A reader first reads the volatile {@link #size} and then
+     * the volatile {@link #elements}: an array that is read later is either the same array or a
+     * larger copy, and in both cases holds the first {@code size} elements, which were written
+     * before {@code size} was published.
+     */
+    static final class ReachableObjects extends AbstractCollection<ImageHeapConstant> {
+        private volatile ImageHeapConstant[] elements = new ImageHeapConstant[2];
+        private volatile int size;
+
+        @Override
+        public synchronized boolean add(ImageHeapConstant constant) {
+            ImageHeapConstant[] array = elements;
+            int n = size;
+            if (n == array.length) {
+                array = Arrays.copyOf(array, n + (n >> 1) + 1);
+                elements = array;
+            }
+            array[n] = constant;
+            size = n + 1;
+            return true;
+        }
+
+        @Override
+        public int size() {
+            return size;
+        }
+
+        @Override
+        public Iterator<ImageHeapConstant> iterator() {
+            int n = size;
+            ImageHeapConstant[] array = elements;
+            return new Iterator<>() {
+                private int next;
+
+                @Override
+                public boolean hasNext() {
+                    return next < n;
+                }
+
+                @Override
+                public ImageHeapConstant next() {
+                    if (next >= n) {
+                        throw new NoSuchElementException();
+                    }
+                    return array[next++];
+                }
+            };
+        }
     }
 }

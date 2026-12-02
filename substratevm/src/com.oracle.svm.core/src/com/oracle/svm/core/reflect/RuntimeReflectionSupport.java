@@ -54,7 +54,8 @@ public final class RuntimeReflectionSupport {
     public static Parameter[] getRuntimeReflectParameters(Executable executable, Object parameterMetadata) {
         MethodParametersAttribute methodParameters = (MethodParametersAttribute) parameterMetadata;
         DynamicHub declaringClass = DynamicHub.fromClass(executable.getDeclaringClass());
-        ConstantPool constantPool = CremaSupport.singleton().getConstantPool(declaringClass);
+        ConstantPool constantPool = declaringClass.isRuntimeLoaded() ? CremaSupport.singleton().getConstantPool(declaringClass)
+                        : CremaSupport.singleton().getClassFileConstantPool(declaringClass);
         int entryCount = methodParameters.entryCount();
         Parameter[] parameters = new Parameter[entryCount];
         int constantPoolLength = constantPool.length();

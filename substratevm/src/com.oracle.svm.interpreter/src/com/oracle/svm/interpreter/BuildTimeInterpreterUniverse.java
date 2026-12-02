@@ -58,6 +58,7 @@ import com.oracle.graal.pointsto.meta.AnalysisType;
 import com.oracle.svm.core.AssertionsSupport;
 import com.oracle.svm.core.SubstrateOptions;
 import com.oracle.svm.core.SubstrateTarget;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
 import com.oracle.svm.core.util.HostedStringDeduplication;
 import com.oracle.svm.core.util.UserError;
 import com.oracle.svm.hosted.meta.HostedField;
@@ -1080,6 +1081,60 @@ public final class BuildTimeInterpreterUniverse {
         throw VMError.shouldNotReachHere("unsupported constant: " + constant);
     }
 
+    /**
+     * The analysis resolves no methods for a class that it never saw instantiated, so its dispatch
+     * table names the slot targets, not the overrides that the class or its superclasses declare. Run-
+     * time class loading can still allocate such a class, as frameworks do through method handles,
+     * and then completes its hub's dispatch table from this one (see
+     * {@code CremaSupportImpl.prepareInstantiationAtRunTime}). So each slot takes the most specific
+     * implementation that the interpreter knows, also one that was never compiled: the interpreter
+     * runs its body from the class file.
+     */
+    private static void resolveUninstantiatedVTable(InterpreterResolvedObjectType type, InterpreterResolvedJavaMethod[] vtable) {
+        for (int i = 0; i < vtable.length; i++) {
+            InterpreterResolvedJavaMethod slot = vtable[i];
+            if (slot == null) {
+                continue;
+            }
+            InterpreterResolvedJavaMethod found = null;
+            for (InterpreterResolvedObjectType current = type; current != null && found == null; current = current.getSuperclass()) {
+                found = declaredImplementation(current, slot);
+            }
+            for (InterpreterResolvedObjectType current = type; current != null && found == null; current = current.getSuperclass()) {
+                found = defaultImplementation(current.getInterfaces(), slot);
+            }
+            if (found != null) {
+                vtable[i] = found;
+            }
+        }
+    }
+
+    private static InterpreterResolvedJavaMethod defaultImplementation(InterpreterResolvedObjectType[] interfaces, InterpreterResolvedJavaMethod slot) {
+        for (InterpreterResolvedObjectType type : interfaces) {
+            InterpreterResolvedJavaMethod found = declaredImplementation(type, slot);
+            if (found == null) {
+                found = defaultImplementation(type.getInterfaces(), slot);
+            }
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static InterpreterResolvedJavaMethod declaredImplementation(InterpreterResolvedObjectType type, InterpreterResolvedJavaMethod slot) {
+        InterpreterResolvedJavaMethod[] declared = type.getAllDeclaredMethods();
+        if (declared != null) {
+            for (InterpreterResolvedJavaMethod candidate : declared) {
+                if (candidate.getSymbolicName() == slot.getSymbolicName() && candidate.getSymbolicSignature() == slot.getSymbolicSignature() && !candidate.isAbstract() &&
+                                !candidate.isStatic() && !candidate.isPrivate()) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
     public void mirrorSVMVTable(HostedType hostedType, Consumer<Object> rescanFieldInHeap) {
         AnalysisType analysisType = hostedType.getWrapped();
         InterpreterResolvedJavaType iType = getType(analysisType);
@@ -1096,8 +1151,22 @@ public final class BuildTimeInterpreterUniverse {
         } else {
             iVTable = new InterpreterResolvedJavaMethod[hostedDispatchTable.length];
 
+            boolean concrete = !objectType.isInterface() && !objectType.isAbstract() && !objectType.isArray();
             for (int i = 0; i < iVTable.length; i++) {
-                iVTable[i] = getMethod(hostedDispatchTable[i].getWrapped());
+                InterpreterResolvedJavaMethod method = getMethod(hostedDispatchTable[i].getWrapped());
+                if (concrete && method != null && method.isAbstract() && RuntimeClassLoading.isSupported() && objectType.allowsBodiesFromClassFile()) {
+                    /*
+                     * Analysis selected nothing for a method that the image never calls on this
+                     * class. Select now what the class file declares or inherits, so that dispatch
+                     * at run time, including Ristretto-compiled dispatch through the interpreter
+                     * stubs, finds the body without changing the table.
+                     */
+                    method = ClassFileMethodBodies.implementation(objectType, method);
+                }
+                iVTable[i] = method;
+            }
+            if (RuntimeClassLoading.isSupported() && hostedType.isInstanceClass() && !hostedType.isAbstract() && !hostedType.isInstantiated()) {
+                resolveUninstantiatedVTable(objectType, iVTable);
             }
         }
         objectType.setVtable(iVTable, hostedType.getInterpreterClassVTableLength());

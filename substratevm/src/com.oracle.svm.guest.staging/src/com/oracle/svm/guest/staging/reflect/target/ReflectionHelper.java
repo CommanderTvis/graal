@@ -25,6 +25,7 @@
 package com.oracle.svm.guest.staging.reflect.target;
 
 import com.oracle.svm.guest.staging.BuilderImageLayerBuildingSupport;
+import com.oracle.svm.guest.staging.GuestStagingDependencyBridge;
 import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.guest.staging.reflect.ConstantPoolProvider;
 import com.oracle.svm.shared.util.SubstrateUtil;
@@ -36,7 +37,9 @@ class ReflectionHelper {
     /** Annotation metadata can be encoded in a later layer than the declaring class. */
     static ConstantPool getAnnotationConstantPool(Class<?> declaringClass, int layerId) {
         Target_jdk_internal_reflect_ConstantPool constantPool;
-        if (DynamicHub.fromClass(declaringClass).isRuntimeLoaded()) {
+        if (layerId == ReflectionObjectFactory.CLASS_FILE_LAYER_ID) {
+            constantPool = Target_jdk_internal_reflect_ConstantPool.forClassFile(GuestStagingDependencyBridge.singleton().getClassFileConstantPool(declaringClass));
+        } else if (DynamicHub.fromClass(declaringClass).isRuntimeLoaded()) {
             constantPool = new Target_jdk_internal_reflect_ConstantPool(layerId, declaringClass);
         } else if (BuilderImageLayerBuildingSupport.buildingImageLayer()) {
             constantPool = ConstantPoolProvider.singletons()[layerId].getConstantPool();

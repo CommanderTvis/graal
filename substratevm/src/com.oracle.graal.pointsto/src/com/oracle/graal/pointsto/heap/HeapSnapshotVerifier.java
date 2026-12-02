@@ -74,7 +74,6 @@ public class HeapSnapshotVerifier {
         this.bb = bb;
         this.scanner = scanner;
         this.imageHeap = imageHeap;
-        scannedObjects = new ReusableSet();
         verbosity = Options.HeapVerifierVerbosity.getValue(bb.getOptions());
     }
 
@@ -115,7 +114,12 @@ public class HeapSnapshotVerifier {
         heapPatched = false;
         int reachableTypesBefore = bb.getUniverse().getReachableTypes();
         iterations++;
-        scannedObjects.reset();
+        /*
+         * A verification scans the whole image heap, so the set of scanned objects holds an entry
+         * for each reachable object. A new set is allocated for each verification and dropped at
+         * its end, so that the set does not stay alive between verifications.
+         */
+        scannedObjects = new ReusableSet();
         ObjectScanner objectScanner = installObjectScanner(metaAccess, executor, skipReachableCheck);
         executor.start();
         scanTypes(objectScanner);
@@ -126,6 +130,7 @@ public class HeapSnapshotVerifier {
             throw new RuntimeException(e);
         }
         executor.shutdown();
+        scannedObjects = null;
         if (heapPatched) {
             info("Heap verification patched the heap snapshot.");
         } else {

@@ -43,6 +43,7 @@ import com.oracle.svm.interpreter.metadata.profile.MethodProfile;
 import com.oracle.svm.interpreter.ristretto.RistrettoConstants;
 import com.oracle.svm.interpreter.ristretto.RistrettoFeature;
 import com.oracle.svm.interpreter.ristretto.RistrettoOptions;
+import com.oracle.svm.interpreter.ristretto.RistrettoUtils;
 import com.oracle.svm.interpreter.ristretto.meta.RistrettoMethod;
 
 import jdk.graal.compiler.api.replacements.Fold;
@@ -95,10 +96,11 @@ public class RistrettoProfileSupport {
      * compilation processing.
      *
      * @param iMethod the interpreter-resolved method being called; only
-     *            {@link CremaResolvedJavaMethodImpl} methods participate in runtime compilation
-     *            profiling. Other interpreter methods, for example metadata-only AOT methods or
-     *            synthetic helpers that are not loaded through Crema, cannot own runtime profiling
-     *            state.
+     *            {@linkplain RistrettoUtils#isRuntimeCompilable runtime-compilable} methods
+     *            participate in runtime compilation profiling: {@link CremaResolvedJavaMethodImpl}
+     *            methods and image methods that run a body read from their class file. Other
+     *            interpreter methods, for example metadata-only AOT methods or synthetic helpers
+     *            that are not loaded through Crema, cannot own runtime profiling state.
      */
     @AlwaysInline("Keep the compilation-disabled interpreter entry call-free")
     public static MethodProfile profileMethodEntry(InterpreterResolvedJavaMethod iMethod) {
@@ -116,7 +118,7 @@ public class RistrettoProfileSupport {
 
     @NeverInline("Keep the Ristretto profiling state machine out of the interpreter root")
     private static MethodProfile profileMethodEntryEnabled(InterpreterResolvedJavaMethod iMethod) {
-        if (!(iMethod instanceof CremaResolvedJavaMethodImpl)) {
+        if (!RistrettoUtils.isRuntimeCompilable(iMethod)) {
             return null;
         }
         final RistrettoMethod rMethod = RistrettoMethod.getOrCreate(iMethod);
@@ -193,7 +195,7 @@ public class RistrettoProfileSupport {
         if (!RistrettoOptions.JITXComp.getValue()) {
             return null;
         }
-        if (!RistrettoOptions.isCompilationEnabled() || !(iMethod instanceof CremaResolvedJavaMethodImpl) || !iMethod.hasBytecodes() || !isInvocationEntryCompilationAllowed(iMethod)) {
+        if (!RistrettoOptions.isCompilationEnabled() || !iMethod.hasBytecodes() || !RistrettoUtils.isRuntimeCompilable(iMethod) || !isInvocationEntryCompilationAllowed(iMethod)) {
             return null;
         }
 

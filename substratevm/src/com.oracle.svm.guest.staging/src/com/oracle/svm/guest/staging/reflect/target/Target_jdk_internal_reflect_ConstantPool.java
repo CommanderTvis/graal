@@ -52,6 +52,16 @@ public final class Target_jdk_internal_reflect_ConstantPool {
         this.constantPool = declaringClass == null ? null : GuestStagingDependencyBridge.singleton().getRuntimeConstantPool(declaringClass);
     }
 
+    private Target_jdk_internal_reflect_ConstantPool(RuntimeConstantPool constantPool) {
+        this.layerId = ReflectionObjectFactory.CLASS_FILE_LAYER_ID;
+        this.constantPool = constantPool;
+    }
+
+    /** For the class file of an image class, see {@link ReflectionObjectFactory#CLASS_FILE_LAYER_ID}. */
+    public static Target_jdk_internal_reflect_ConstantPool forClassFile(RuntimeConstantPool constantPool) {
+        return new Target_jdk_internal_reflect_ConstantPool(constantPool);
+    }
+
     public int getLayerId() {
         return layerId;
     }

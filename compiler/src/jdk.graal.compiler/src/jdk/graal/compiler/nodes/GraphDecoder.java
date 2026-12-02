@@ -600,6 +600,13 @@ public class GraphDecoder {
          */
         public InliningLogCodec.InliningLogDecoder inliningLogDecoder;
 
+        /**
+         * The "table of contents" of {@link #encodedGraph}, i.e., the mapping from orderId numbers
+         * to the offset in the encoded byte[] array. It is {@link EncodedGraph#nodeStartOffsets}
+         * unless the graph does not cache it.
+         */
+        protected final int[] nodeStartOffsets;
+
         protected MethodScope(MethodScope caller, StructuredGraph graph, EncodedGraph encodedGraph, LoopExplosionPlugin.LoopExplosionKind loopExplosion) {
             this(caller, graph, encodedGraph, loopExplosion, DecodeContext.DEFAULT);
         }
@@ -645,12 +652,18 @@ public class GraphDecoder {
                 optimizationLog = OptimizationLogCodec.maybeDecode(graph, readObject(this));
 
                 int nodeCount = reader.getUVInt();
-                if (encodedGraph.nodeStartOffsets == null) {
-                    int[] nodeStartOffsets = new int[nodeCount];
+                int[] cachedNodeStartOffsets = encodedGraph.nodeStartOffsets;
+                if (cachedNodeStartOffsets == null || cachedNodeStartOffsets == EncodedGraph.NODE_START_OFFSETS_NOT_CACHED) {
+                    int[] offsets = new int[nodeCount];
                     for (int i = 0; i < nodeCount; i++) {
-                        nodeStartOffsets[i] = encodedGraph.getStartOffset() - reader.getUVInt();
+                        offsets[i] = encodedGraph.getStartOffset() - reader.getUVInt();
                     }
-                    encodedGraph.nodeStartOffsets = nodeStartOffsets;
+                    if (cachedNodeStartOffsets == null) {
+                        encodedGraph.nodeStartOffsets = offsets;
+                    }
+                    nodeStartOffsets = offsets;
+                } else {
+                    nodeStartOffsets = cachedNodeStartOffsets;
                 }
 
                 if (nodeCount <= GraphEncoder.MAX_INDEX_1_BYTE) {
@@ -664,6 +677,7 @@ public class GraphDecoder {
                 reader = null;
                 maxFixedNodeOrderId = 0;
                 orderIdWidth = 0;
+                nodeStartOffsets = null;
             }
 
             loopExplosionMerges = loopExplosion.useExplosion() ? EconomicSet.create(Equivalence.IDENTITY) : null;
@@ -785,7 +799,7 @@ public class GraphDecoder {
             this.loopEntryState = new LoopEntryState(methodScope.loopExplosion);
             this.loopBeginOrderId = -1;
             this.nodesToProcess = new BitSet(methodScope.maxFixedNodeOrderId);
-            this.createdNodes = new Node[methodScope.encodedGraph.nodeStartOffsets.length];
+            this.createdNodes = new Node[methodScope.nodeStartOffsets.length];
             this.initialCreatedNodes = null;
             this.writtenNodes = null;
         }
@@ -1872,7 +1886,7 @@ public class GraphDecoder {
                 updatePredecessors = methodScope.loopExplosion.isNoExplosion();
             }
 
-            methodScope.reader.setByteIndex(methodScope.encodedGraph.nodeStartOffsets[nodeOrderId]);
+            methodScope.reader.setByteIndex(methodScope.nodeStartOffsets[nodeOrderId]);
             int typeId = methodScope.reader.getUVInt();
             assert node.getNodeClass() == methodScope.encodedGraph.getNodeClass(typeId) : Assertions.errorMessage(node, methodScope.encodedGraph.getNodeClass(typeId));
             makeFixedNodeInputs(methodScope, loopScope, node);
@@ -2873,7 +2887,7 @@ public class GraphDecoder {
     protected Node decodeFloatingNode(MethodScope methodScope, LoopScope loopScope, int nodeOrderId) {
         long readerByteIndex = methodScope.reader.getByteIndex();
 
-        methodScope.reader.setByteIndex(methodScope.encodedGraph.nodeStartOffsets[nodeOrderId]);
+        methodScope.reader.setByteIndex(methodScope.nodeStartOffsets[nodeOrderId]);
         NodeClass<?> nodeClass = methodScope.encodedGraph.getNodeClass(methodScope.reader.getUVInt());
         Node node = allocateFloatingNode(nodeClass);
         if (node instanceof FixedNode) {
@@ -2993,7 +3007,7 @@ public class GraphDecoder {
         }
 
         long readerByteIndex = methodScope.reader.getByteIndex();
-        methodScope.reader.setByteIndex(methodScope.encodedGraph.nodeStartOffsets[nodeOrderId]);
+        methodScope.reader.setByteIndex(methodScope.nodeStartOffsets[nodeOrderId]);
         NodeClass<?> nodeClass = methodScope.encodedGraph.getNodeClass(methodScope.reader.getUVInt());
         methodScope.reader.setByteIndex(readerByteIndex);
         return nodeClass;
@@ -3009,7 +3023,7 @@ public class GraphDecoder {
         }
 
         long readerByteIndex = methodScope.reader.getByteIndex();
-        methodScope.reader.setByteIndex(methodScope.encodedGraph.nodeStartOffsets[nodeOrderId]);
+        methodScope.reader.setByteIndex(methodScope.nodeStartOffsets[nodeOrderId]);
         NodeClass<?> nodeClass = methodScope.encodedGraph.getNodeClass(methodScope.reader.getUVInt());
         Node stubNode = nodeClass.allocateInstance();
         if (graph.trackNodeSourcePosition()) {

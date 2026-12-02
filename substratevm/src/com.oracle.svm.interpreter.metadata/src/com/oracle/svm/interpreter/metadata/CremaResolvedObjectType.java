@@ -35,6 +35,7 @@ import com.oracle.svm.core.hub.RuntimeClassLoading;
 import com.oracle.svm.core.hub.crema.CremaResolvedJavaMethod;
 import com.oracle.svm.core.hub.crema.CremaResolvedJavaRecordComponent;
 import com.oracle.svm.core.hub.crema.CremaResolvedJavaType;
+import com.oracle.svm.core.hub.crema.CremaSupport;
 import com.oracle.svm.core.hub.registry.AbstractClassRegistry;
 import com.oracle.svm.core.hub.registry.ClassRegistries;
 import com.oracle.svm.core.hub.registry.SymbolsSupport;
@@ -60,7 +61,6 @@ import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.shared.Uninterruptible;
 import com.oracle.svm.shared.singletons.MultiLayeredImageSingleton;
 import com.oracle.svm.shared.util.BasedOnJDKFile;
-import com.oracle.svm.shared.util.VMError;
 
 import jdk.vm.ci.meta.JavaType;
 import jdk.vm.ci.meta.ResolvedJavaMethod;
@@ -323,7 +323,15 @@ public final class CremaResolvedObjectType extends InterpreterResolvedObjectType
         try {
             InterpreterResolvedObjectType declaredHost = getConstantPool().resolvedTypeAt(this, nestHostAttribute.hostClassIndex);
             if (!(declaredHost instanceof CremaResolvedObjectType cremaHost)) {
-                throw VMError.unimplemented("Specifying an AOT type as nest host is currently unsupported in runtime-loaded classes.");
+                /*
+                 * An image class is the nest host of a class loaded at run time if its class file
+                 * lists that class as a nest member, as for a nested class that the image does not
+                 * contain.
+                 */
+                if (declaredHost != this && sameRuntimePackage(declaredHost) && CremaSupport.singleton().imageClassListsNestMember(declaredHost, getSymbolicName())) {
+                    return declaredHost;
+                }
+                return this;
             }
             if (cremaHost == this || !sameRuntimePackage(cremaHost) || !nestMemberCheck(cremaHost, this)) {
                 /*

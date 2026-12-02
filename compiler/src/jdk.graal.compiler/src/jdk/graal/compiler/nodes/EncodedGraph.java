@@ -97,6 +97,12 @@ public class EncodedGraph {
     @ObjectCopier.Transformed(transformer = NodeStartOffsetsTransformer.class) //
     protected int[] nodeStartOffsets;
 
+    /**
+     * Value of {@link #nodeStartOffsets} that tells the decoder not to cache the table of contents
+     * in this graph.
+     */
+    static final int[] NODE_START_OFFSETS_NOT_CACHED = new int[0];
+
     public static final class NodeStartOffsetsTransformer implements ObjectCopier.Transformer {
         @Override
         public Object encodeValue(ObjectCopier.Encoder encoder, Object receiver, Object value) {
@@ -177,6 +183,16 @@ public class EncodedGraph {
 
     public boolean trackNodeSourcePosition() {
         return trackNodeSourcePosition;
+    }
+
+    /**
+     * Makes decoders compute the table of contents of this graph for each decoding instead of
+     * caching it in the graph. This saves memory for graphs that are rarely decoded but kept alive
+     * for a long time. It must be called before the graph is decoded for the first time.
+     */
+    public void disableNodeStartOffsetsCache() {
+        assert nodeStartOffsets == null : "graph already decoded";
+        nodeStartOffsets = NODE_START_OFFSETS_NOT_CACHED;
     }
 
     public boolean hasUnsafeAccess() {

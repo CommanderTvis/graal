@@ -1,0 +1,4 @@
+%waitForSmart
+%openFile src/Main.java
+%executeEditorAction sample.hello.Hello
+%exitApp

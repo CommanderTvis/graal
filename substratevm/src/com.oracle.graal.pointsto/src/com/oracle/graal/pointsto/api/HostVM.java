@@ -27,6 +27,7 @@
 package com.oracle.graal.pointsto.api;
 
 import java.lang.reflect.AnnotatedElement;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -293,6 +294,14 @@ public abstract class HostVM {
      */
     public boolean shouldStoreAnalyzedGraph(@SuppressWarnings("unused") BigBang bb, @SuppressWarnings("unused") AnalysisMethod method) {
         return true;
+    }
+
+    /**
+     * The directory for the files of {@link com.oracle.graal.pointsto.util.EncodedGraphStores}, or
+     * {@code null} for the default directory for temporary files.
+     */
+    public Path getEncodedGraphStoreDirectory() {
+        return null;
     }
 
     /**

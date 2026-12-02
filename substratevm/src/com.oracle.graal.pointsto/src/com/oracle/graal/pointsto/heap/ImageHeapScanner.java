@@ -386,15 +386,10 @@ public abstract class ImageHeapScanner {
             ScanReason arrayReason = new ArrayScan(type, array, reason);
             Object[] elementValues = ImageHeapObjectArray.createElementValues(length);
             for (int idx = 0; idx < length; idx++) {
-                final JavaConstant rawElementValue = hostedValuesProvider.readArrayElement(constant, idx);
-                int finalIdx = idx;
-                elementValues[idx] = new AnalysisFuture<>(() -> {
-                    JavaConstant arrayElement = createImageHeapConstant(rawElementValue, arrayReason);
-                    array.setElement(finalIdx, arrayElement);
-                    return arrayElement;
-                });
+                /* Most elements are never read, so the task that reads one is created on demand. */
+                elementValues[idx] = ValueSupplier.eagerValue(hostedValuesProvider.readArrayElement(constant, idx));
             }
-            array.setElementValues(elementValues);
+            array.setElementValues(elementValues, arrayReason);
         });
         return array;
     }
@@ -443,22 +438,38 @@ public abstract class ImageHeapScanner {
                     rawFieldValue = ValueSupplier.lazyValue(() -> null, () -> false);
                 } else {
                     try {
-                        rawFieldValue = readHostedFieldValue(field, constant);
+                        rawFieldValue = hostedValuesProvider.readInstanceFieldValue(field, constant);
                     } catch (InternalError | TypeNotPresentException | LinkageError e) {
                         /* Ignore missing type errors. */
                         continue;
                     }
                 }
-                hostedFieldValues[field.getPosition()] = new AnalysisFuture<>(() -> {
-                    ScanReason fieldReason = new FieldScan(field, instance, reason);
-                    JavaConstant value = createFieldValue(field, instance, rawFieldValue, fieldReason);
-                    instance.setFieldValue(field, value);
-                    return value;
-                });
+                /* Many fields are never read, so the task that reads one is created on demand. */
+                hostedFieldValues[field.getPosition()] = rawFieldValue;
             }
-            instance.setFieldValues(hostedFieldValues);
+            instance.setFieldValues(hostedFieldValues, reason);
         });
         return instance;
+    }
+
+    AnalysisFuture<JavaConstant> createFieldTask(ImageHeapInstance instance, AnalysisField field, ValueSupplier<JavaConstant> storedFieldValue, ScanReason reason) {
+        ValueSupplier<JavaConstant> rawFieldValue = storedFieldValue == HostedValuesProvider.UNAVAILABLE_FIELD_VALUE
+                        ? hostedValuesProvider.bindUnavailableFieldValue(field, instance.getHostedObject())
+                        : storedFieldValue;
+        return new AnalysisFuture<>(() -> {
+            ScanReason fieldReason = new FieldScan(field, instance, reason);
+            JavaConstant value = createFieldValue(field, instance, rawFieldValue, fieldReason);
+            instance.setFieldValue(field, value);
+            return value;
+        });
+    }
+
+    AnalysisFuture<JavaConstant> createElementTask(ImageHeapObjectArray array, int index, JavaConstant rawElementValue, ScanReason arrayReason) {
+        return new AnalysisFuture<>(() -> {
+            JavaConstant arrayElement = createImageHeapConstant(rawElementValue, arrayReason);
+            array.setElement(index, arrayElement);
+            return arrayElement;
+        });
     }
 
     /**

@@ -61,6 +61,7 @@ import com.oracle.graal.pointsto.infrastructure.WrappedJavaType;
 import com.oracle.graal.pointsto.meta.AnalysisElement.MethodOverrideReachableNotification;
 import com.oracle.graal.pointsto.util.AnalysisError;
 import com.oracle.graal.pointsto.util.ConcurrentLightHashSet;
+import com.oracle.graal.pointsto.util.EncodedGraphStores;
 import com.oracle.svm.util.OriginalClassProvider;
 
 import jdk.graal.compiler.api.replacements.SnippetReflectionProvider;
@@ -133,6 +134,9 @@ public class AnalysisUniverse implements Universe {
 
     private final Map<AnalysisMethod, Set<MethodOverrideReachableNotification>> methodOverrideReachableNotifications = new ConcurrentHashMap<>();
 
+    /** Where the encoded graphs of methods are, if not in the Java heap. */
+    private final EncodedGraphStores encodedGraphStores;
+
     public JavaKind getWordKind() {
         return wordKind;
     }
@@ -154,6 +158,7 @@ public class AnalysisUniverse implements Universe {
         featureSubstitutions = new SubstitutionProcessor[0];
         featureNativeSubstitutions = new SubstitutionProcessor[0];
         unsafeAccessedStaticFields = analysisPolicy.useConservativeUnsafeAccess() ? null : new ConcurrentHashMap<>();
+        encodedGraphStores = new EncodedGraphStores(hostVM);
     }
 
     @Override
@@ -871,6 +876,10 @@ public class AnalysisUniverse implements Universe {
                         "This means that an analysis task is executed too eagerly, before analysis. " +
                         "Make sure that all analysis tasks are posted to the analysis execution engine.");
         return concurrentAnalysisAccess;
+    }
+
+    public EncodedGraphStores getEncodedGraphStores() {
+        return encodedGraphStores;
     }
 
     public void setHeapScanner(ImageHeapScanner heapScanner) {

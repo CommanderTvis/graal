@@ -29,6 +29,7 @@ import java.lang.annotation.AnnotationFormatError;
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -37,6 +38,7 @@ import com.oracle.svm.core.annotate.Alias;
 import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
 import com.oracle.svm.core.annotate.TargetElement;
+import com.oracle.svm.core.hub.ClassFileReflectionSupport.ClassFileAnnotations;
 import com.oracle.svm.core.hub.RuntimeClassLoading;
 import com.oracle.svm.core.hub.RuntimeClassLoading.WithRuntimeClassLoading;
 import com.oracle.svm.core.reflect.RuntimeMetadataDecoderSupport;
@@ -74,7 +76,7 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
                     Class<?> container,
                     boolean exceptionOnMissingAnnotationClass,
                     Class<? extends Annotation>[] selectAnnotationClasses) {
-        if (RuntimeClassLoading.isSupported() && DynamicHub.fromClass(container).isRuntimeLoaded()) {
+        if (AnnotationParserHelper.hasClassFileFormat(constPool, container)) {
             // Use standard format for runtime-loaded types
             return originalParseAnnotation2(buf, constPool, container, exceptionOnMissingAnnotationClass, selectAnnotationClasses);
         }
@@ -131,6 +133,37 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
         return annotationForMap(annotationClass, memberValues);
     }
 
+    /**
+     * {@code AnnotationType} reads {@code @Retention} and {@code @Inherited} of an annotation interface
+     * through this method. An image class registered for no reflection has no annotation bytes in
+     * the image, so with run-time class loading they come from its class file.
+     */
+    @Substitute
+    @TargetElement(onlyWith = WithRuntimeClassLoading.class)
+    @SafeVarargs
+    @SuppressWarnings("varargs")
+    static Map<Class<? extends Annotation>, Annotation> parseSelectAnnotations(byte[] rawAnnotations, Target_jdk_internal_reflect_ConstantPool constPool, Class<?> container,
+                    Class<? extends Annotation>... selectAnnotationClasses) {
+        byte[] annotations = rawAnnotations;
+        Target_jdk_internal_reflect_ConstantPool pool = constPool;
+        if (annotations == null || DynamicHub.fromClass(container).hasIncompleteAnnotations()) {
+            ClassFileAnnotations classFile = ClassFileAnnotations.of(container);
+            if (classFile != null) {
+                annotations = classFile.rawAnnotations();
+                pool = classFile.constantPool();
+            }
+        }
+        if (annotations == null) {
+            return Collections.emptyMap();
+        }
+        return originalParseAnnotations2(annotations, pool, container, selectAnnotationClasses);
+    }
+
+    @Alias
+    @TargetElement(name = "parseAnnotations2", onlyWith = WithRuntimeClassLoading.class)
+    private static native Map<Class<? extends Annotation>, Annotation> originalParseAnnotations2(byte[] rawAnnotations, Target_jdk_internal_reflect_ConstantPool constPool, Class<?> container,
+                    Class<? extends Annotation>[] selectAnnotationClasses);
+
     @Alias
     private static native Object parseMemberValue(Class<?> memberType,
                     ByteBuffer buf,
@@ -147,7 +180,7 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
     static Object parseClassValue(ByteBuffer buf,
                     Target_jdk_internal_reflect_ConstantPool constPool,
                     Class<?> container) {
-        if (RuntimeClassLoading.isSupported() && DynamicHub.fromClass(container).isRuntimeLoaded()) {
+        if (AnnotationParserHelper.hasClassFileFormat(constPool, container)) {
             // Use standard format for runtime-loaded types
             return originalParseClassValue(buf, constPool, container);
         }
@@ -171,7 +204,7 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
     static Object parseEnumValue(Class<? extends Enum> enumType, ByteBuffer buf,
                     Target_jdk_internal_reflect_ConstantPool constPool,
                     Class<?> container) {
-        if (RuntimeClassLoading.isSupported() && DynamicHub.fromClass(container).isRuntimeLoaded()) {
+        if (AnnotationParserHelper.hasClassFileFormat(constPool, container)) {
             // Use standard format for runtime-loaded types
             return originalParseEnumValue(enumType, buf, constPool, container);
         }
@@ -200,7 +233,7 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
     @Substitute
     private static Object parseConst(int tag,
                     ByteBuffer buf, Target_jdk_internal_reflect_ConstantPool constPool) {
-        if (RuntimeClassLoading.isSupported() && constPool != null && constPool.isRuntimeLoaded()) {
+        if (AnnotationParserHelper.hasClassFileFormat(constPool, null)) {
             // Use standard format for runtime-loaded types
             return originalParseConst(tag, buf, constPool);
         }
@@ -257,7 +290,7 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
                     ByteBuffer buf,
                     Target_jdk_internal_reflect_ConstantPool constPool,
                     Class<?> container) {
-        if (RuntimeClassLoading.isSupported() && DynamicHub.fromClass(container).isRuntimeLoaded()) {
+        if (AnnotationParserHelper.hasClassFileFormat(constPool, container)) {
             // Use standard format for runtime-loaded types
             return originalParseArray(arrayType, buf, constPool, container);
         }
@@ -321,6 +354,20 @@ public final class Target_sun_reflect_annotation_AnnotationParser {
  */
 @BasedOnJDKClass(AnnotationParser.class)
 final class AnnotationParserHelper {
+
+    /**
+     * Whether annotation bytes have the format of a class file, which indexes the constant pool of
+     * that class file, rather than the format that the image builder encodes. That is the case for
+     * classes loaded at run time and for the reflection objects that run-time class loading creates
+     * from the class files of image classes. The pool tells which, so that all values of one
+     * annotation are decoded alike.
+     */
+    static boolean hasClassFileFormat(Target_jdk_internal_reflect_ConstantPool constPool, Class<?> container) {
+        if (!RuntimeClassLoading.isSupported()) {
+            return false;
+        }
+        return constPool != null && constPool.isRuntimeLoaded() || container != null && DynamicHub.fromClass(container).isRuntimeLoaded();
+    }
 
     static Object parseClassArray(int length,
                     ByteBuffer buf,

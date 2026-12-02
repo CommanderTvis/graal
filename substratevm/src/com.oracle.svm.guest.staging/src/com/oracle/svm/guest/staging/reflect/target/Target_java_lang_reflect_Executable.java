@@ -80,7 +80,7 @@ public final class Target_java_lang_reflect_Executable {
      * must instead be decoded using the executable's layer.
      */
     @Substitute
-    @TargetElement(onlyWith = ReflectionSupportPredicates.BuildingImageLayer.class)
+    @TargetElement(onlyWith = ReflectionSupportPredicates.BuildingImageLayerOrRuntimeClassLoading.class)
     @BasedOnJDKFile("https://github.com/graalvm/labs-openjdk/blob/jvmci-25.6-b27/src/java.base/share/classes/java/lang/reflect/Executable.java#L659-L680")
     private Map<Class<? extends Annotation>, Annotation> declaredAnnotations() {
         Map<Class<? extends Annotation>, Annotation> result = declaredAnnotations;
@@ -103,6 +103,15 @@ public final class Target_java_lang_reflect_Executable {
         return result;
     }
 
+    /** Like {@link #declaredAnnotations()}, decodes with the constant pool of the executable's layer. */
+    @Substitute
+    @TargetElement(onlyWith = ReflectionSupportPredicates.BuildingImageLayerOrRuntimeClassLoading.class)
+    @BasedOnJDKFile("https://github.com/graalvm/labs-openjdk/blob/jvmci-25.6-b27/src/java.base/share/classes/java/lang/reflect/Executable.java#L84-L90")
+    Annotation[][] parseParameterAnnotations(byte[] parameterAnnotations) {
+        Class<?> declaringClass = SubstrateUtil.cast(this, Executable.class).getDeclaringClass();
+        return AnnotationParser.parseParameterAnnotations(parameterAnnotations, ReflectionHelper.getAnnotationConstantPool(declaringClass, layerId), declaringClass);
+    }
+
     @Substitute
     private Parameter[] getParameters0() {
         if (parameterMetadata == null) {
@@ -110,7 +119,8 @@ public final class Target_java_lang_reflect_Executable {
         }
         Executable executable = SubstrateUtil.cast(this, Executable.class);
         Class<?> declaringClass = executable.getDeclaringClass();
-        if (DynamicHub.fromClass(declaringClass).isRuntimeLoaded()) {
+        if (!(parameterMetadata instanceof byte[])) {
+            /* A run-time-loaded class, or the class file of an image class. */
             return GuestStagingDependencyBridge.singleton().getRuntimeReflectParameters(executable, parameterMetadata);
         }
         /*

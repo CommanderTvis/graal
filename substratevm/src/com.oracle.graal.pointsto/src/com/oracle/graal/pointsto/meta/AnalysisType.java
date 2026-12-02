@@ -403,6 +403,11 @@ public abstract class AnalysisType extends AnalysisElement implements WrappedJav
         uniqueConstant = null;
         unsafeAccessedFields = null;
         scheduledTypeReachableNotifications = null;
+        /*
+         * Only a cache, which is filled again with what the compilation asks for. The analysis
+         * asked for every method of every receiver type of every call.
+         */
+        resolvedMethods = null;
     }
 
     public int getId() {

@@ -222,7 +222,7 @@ public class MethodTypeFlowBuilder {
             method.registerAsIntrinsicMethod(reason);
         }
 
-        if (analysisParsedGraph.getEncodedGraph() == null) {
+        if (!analysisParsedGraph.hasEncodedGraph()) {
             return false;
         }
         graph = InlineBeforeAnalysis.decodeGraph(bb, method, analysisParsedGraph);

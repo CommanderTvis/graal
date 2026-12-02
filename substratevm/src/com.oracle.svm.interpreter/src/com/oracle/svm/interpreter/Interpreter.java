@@ -270,6 +270,7 @@ import com.oracle.svm.core.StaticFieldsSupport;
 import com.oracle.svm.core.SubstrateOptions;
 import com.oracle.svm.core.hub.DynamicHubUtils;
 import com.oracle.svm.guest.staging.core.graal.KnownIntrinsics;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
 import com.oracle.svm.core.invoke.Target_java_lang_invoke_MemberName;
 import com.oracle.svm.core.methodhandles.MethodHandleInterpreterUtils;
 import com.oracle.svm.espresso.classfile.ConstantPool;
@@ -356,6 +357,10 @@ public final class Interpreter {
 
     @AlwaysInline("Keep ordinary interpreter entry around the physical interpreter root")
     public static Object execute(InterpreterResolvedJavaMethod method, Object[] args, boolean forceStayInInterpreter) {
+        if (GraalDirectives.injectBranchProbability(GraalDirectives.SLOWPATH_PROBABILITY, !method.hasBytecodes()) && RuntimeClassLoading.isSupported()) {
+            /* The frame needs the body of an image method that is read from its class file. */
+            ClassFileMethodBodies.load(method);
+        }
         InterpreterFrame frame = InterpreterFrame.create(method, args);
         checkExecutable(method);
         frame.initializeLocals();
@@ -4325,6 +4330,13 @@ public final class Interpreter {
             // Apply the opcode-specific field rules after symbolic resolution.
             CremaLinkResolver.checkFieldAccessOrThrow(CremaRuntimeAccess.getInstance(), field, opcode, method.getDeclaringClass(), method);
 
+            if (RuntimeClassLoading.isSupported() && field.isUndefined()) {
+                /*
+                 * A body read from a class file can access a field that the image keeps no storage
+                 * for, such as a field that a substitution deletes. That is a linkage error.
+                 */
+                throw SemanticJavaException.raiseInlined(new NoSuchFieldError(MetadataUtil.fmt("%s has no storage in the image", field.format("%H.%n"))));
+            }
             if (opcode == GETFIELD || opcode == GETSTATIC) {
                 InterpreterUtil.guarantee(!field.isUndefined(), "Cannot load undefined field: %s", field);
             }

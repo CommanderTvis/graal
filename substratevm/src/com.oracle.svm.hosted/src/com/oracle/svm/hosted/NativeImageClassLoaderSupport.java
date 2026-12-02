@@ -695,22 +695,20 @@ public final class NativeImageClassLoaderSupport {
 
         imageExports = processOption(NativeImageClassLoaderOptions.AddExports).filter(NativeImageClassLoaderSupport::hasPackage).toList();
         for (var export : imageExports) {
-            if (export.targetModules.isEmpty()) {
+            if (export.allUnnamed) {
                 Modules.addExportsToAllUnnamed(export.module, export.packageName);
-            } else {
-                for (Module target : export.targetModules) {
-                    Modules.addExports(export.module, export.packageName, target);
-                }
+            }
+            for (Module target : export.targetModules) {
+                Modules.addExports(export.module, export.packageName, target);
             }
         }
         imageOpens = processOption(NativeImageClassLoaderOptions.AddOpens).filter(NativeImageClassLoaderSupport::hasPackage).toList();
         for (var open : imageOpens) {
-            if (open.targetModules.isEmpty()) {
+            if (open.allUnnamed) {
                 Modules.addOpensToAllUnnamed(open.module, open.packageName);
-            } else {
-                for (Module target : open.targetModules) {
-                    Modules.addOpens(open.module, open.packageName, target);
-                }
+            }
+            for (Module target : open.targetModules) {
+                Modules.addOpens(open.module, open.packageName, target);
             }
         }
         imageReads = processOption(NativeImageClassLoaderOptions.AddReads).toList();
@@ -954,16 +952,12 @@ public final class NativeImageClassLoaderSupport {
             throw userWarningModuleNotFound(option, moduleName);
         });
         boolean allUnnamed = targetModuleNamesList.contains(ALL_UNNAMED);
-        List<Module> targetModules;
-        if (allUnnamed && !reads) {
-            targetModules = Collections.emptyList();
-        } else {
-            targetModules = targetModuleNamesList.stream()
-                            .filter(mn -> !mn.equals(ALL_UNNAMED))
-                            .map(mn -> findModule(mn)
-                                            .orElseThrow(() -> userWarningModuleNotFound(option, mn)))
-                            .collect(Collectors.toList());
-        }
+        /* As on a JVM, ALL-UNNAMED does not replace the named modules that the same option lists. */
+        List<Module> targetModules = targetModuleNamesList.stream()
+                        .filter(mn -> !mn.equals(ALL_UNNAMED))
+                        .map(mn -> findModule(mn)
+                                        .orElseThrow(() -> userWarningModuleNotFound(option, mn)))
+                        .collect(Collectors.toList());
         return new AddExportsAndOpensAndReadsFormatValue(module, packageName, targetModules, allUnnamed);
     }
 

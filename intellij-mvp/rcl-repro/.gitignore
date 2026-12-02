@@ -1,0 +1,6 @@
+out/
+app*
+!app*.java
+*.so
+*.dylib
+!/host/lib/

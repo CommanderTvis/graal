@@ -1,0 +1,15 @@
+{
+  "reflection": [
+    {
+      "type": "lib.Registered",
+      "methods": [{"name": "invoked", "parameterTypes": []}]
+    },
+    {
+      "type": "sun.swing.SwingUtilities2",
+      "queryAllPublicMethods": true
+    }
+  ],
+  "resources": [
+    {"module": "java.datatransfer", "glob": "sun/datatransfer/resources/flavormap.properties"}
+  ]
+}

@@ -194,6 +194,23 @@ public final class JRTSupport {
         };
     }
 
+    /**
+     * Returns the bytes of a resource of a module in the {@code lib/modules} file of {@code java.home},
+     * or null if there is no such file or resource. Resources embedded in the image are not looked at.
+     * Requires {@link Options#AllowJRTFileSystem}.
+     */
+    public static byte[] readRuntimeImageResource(String module, String name) {
+        if (!Options.AllowJRTFileSystem.getValue() || module == null) {
+            return null;
+        }
+        Target_jdk_internal_jimage_ImageReader_JRTEnabled reader = runtimeImageReader();
+        if (reader == null) {
+            return null;
+        }
+        Target_jdk_internal_jimage_ImageLocation_JRTEnabled location = reader.findLocation(module, name);
+        return location == null ? null : reader.getResource(location);
+    }
+
     private static Target_jdk_internal_jimage_ImageReader_JRTEnabled runtimeImageReader() {
         if (!hasRuntimeModulesImage()) {
             return null;

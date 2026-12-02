@@ -235,7 +235,7 @@ public abstract class StrengthenGraphs {
             return;
         }
 
-        if (method.getAnalyzedGraph() == null) {
+        if (!method.hasAnalyzedGraph()) {
             /* Method was not analyzed, so there is nothing to strengthen. */
             return;
         }

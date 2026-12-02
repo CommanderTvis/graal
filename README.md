@@ -1,128 +1,74 @@
-[![GraalVM](.github/assets/logo_320x64.svg)][website]
+# GraalVM Fork: Desktop Java and IntelliJ IDEA in Native Image
 
-[![GraalVM downloads][badge-dl]][downloads] [![GraalVM docs][badge-docs]][docs] [![GraalVM on Slack][badge-slack]][slack] [![GraalVM Gate][badge-gate]][gate] [![License][badge-license]](#license) [![GraalVM on LinkedIn][badge-linkedin]][social-linkedin] [![GraalVM on X][badge-x]][social-x] [![GraalVM on Bluesky][badge-bluesky]][social-bluesky] [![GraalVM on Medium][badge-medium]][social-medium] [![GraalVM on YouTube][badge-yt]][social-youtube]
+This is a fork of [GraalVM](https://github.com/oracle/graal) that works toward running a real desktop IDE as a native image.
+For GraalVM itself, see the [upstream repository and its README](https://github.com/oracle/graal#readme).
 
-GraalVM compiles applications ahead of time into standalone binaries that start instantly, provide peak performance with no warmup, and use fewer resources.
-You can use GraalVM just like any other Java Development Kit in your IDE.
+## Goals
 
-The project website at [https://www.graalvm.org/][website] describes how to [get started][getting-started], how to [stay connected][community], and how to [contribute][contributors].
+1. Port AWT and Swing support from Liberica Native Image Kit (NIK) to GraalVM with run-time class loading (Project Crema).
+2. Compile the open-source build of IntelliJ IDEA into a native image.
+   The core platform and the bundled plugins are compiled ahead of time.
+   Plugins that you install are to be loaded at run time through Project Crema and compiled just in time.
 
-## Documentation
+## Status
 
-Please refer to the [GraalVM website for documentation][docs].
-You can find most of the documentation sources in the [_docs/_](docs/) directory in the same hierarchy as displayed on the website.
-Additional documentation including developer instructions for individual components can be found in corresponding _docs/_ sub-directories.
-The documentation for the Truffle framework, for example, is in [_truffle/docs/_](truffle/docs/).
-This also applies to languages, tools, and other components maintained in [related repositories](#related-repositories).
-Instructions for building GraalVM from source are in [`vm/README.md`](vm/README.md).
+macOS on AArch64 comes first.
 
-## Get Support
+| Area | State |
+|---|---|
+| AWT and Swing on macOS | Statically linked. A Swing window renders with the Metal pipeline |
+| AWT and Swing with run-time class loading | A window created by code loaded at run time was verified, with restrictions on the JDK methods that such code can call |
+| AWT and Swing on Linux and Windows | Ported and compiled, never run on those platforms |
+| JetBrains Runtime AWT and Swing on macOS | Ported to the _labs-openjdk/_ submodule. IntelliJ IDEA runs on that JDK, and a native Swing window renders with Metal |
+| JavaFX | Not ported |
+| IntelliJ IDEA on a JVM, set up the way the native image needs it | A project opens and a scripted edit is saved |
+| IntelliJ IDEA as a native image | Builds with the platform and the core plugins listed below. A scripted run opens a Java project, highlights, navigates, and completes. Features that no run has used can fail, see [CUTS.md](intellij-mvp/CUTS.md) |
+| User-installed plugins at run time | An image with the platform and the core plugins listed below loads Key Promoter X from JetBrains Marketplace and a sample plugin, built without any information about them. Project Crema interprets their classes and compiles the hot methods just in time: a hot loop of a test plugin took 0.36 ms, against 0.21 ms on JetBrains Runtime. A method of the IDE that nothing in the image calls is interpreted from the jars of the IDE. JetBrains Air, a separate external plugin, also loads in the image: a check from inside the IDE opens its window and its agents page and opens a file by a double-click in the project tree without errors. Features that need an account were not tried |
 
-* Open a [GitHub issue][issues] for reproducible bugs and concrete feature requests.
-* Use [GitHub Discussions](https://github.com/oracle/graal/discussions) or join the [GraalVM Slack][slack] for questions, design discussion, and general community support.
-* Read the [contribution guide](CONTRIBUTING.md) before opening a pull request.
-* Report security vulnerabilities according to the [Reporting Vulnerabilities guide][reporting-vulnerabilities], not in public issues.
+## Startup of IntelliJ IDEA
 
-## Repository Structure
+The core plugins loaded in every profile are Java, Java IDE Customization, Aether Dependency Resolver, Markdown, Web Browser (JCEF), JSON, Terminal, Agent Client Protocol, Structure View, Structural Search, TODO Comments, Test Runner, Library Modules: Misc, and Performance Testing.
+JetBrains Air is not part of this core set.
+It is installed separately as an external plugin and included only in the With Air profile.
 
-This source repository is the main repository for GraalVM and includes the following components:
+![IntelliJ IDEA start-up on JetBrains Runtime and as a GraalVM native image](intellij-mvp/bench-startup.svg)
 
-Directory | Description
------------- | -------------
-[`.github/`](.github/) | Configuration files for GitHub issues, workflows, ….
-[`ci/`](ci/) | Configuration files for internal CI/CD infrastructure.
-[`ci_includes/`](ci_includes/) | Configuration include files for internal CI/CD infrastructure.
-[`compiler/`](compiler/) | [Graal compiler][reference-compiler], a modern, versatile compiler written in Java.
-[`espresso-compiler-stub/`](espresso-compiler-stub/) | A dummy GraalJVMCICompiler implementation for Espresso.
-[`espresso-shared/`](espresso-shared/) | Espresso shared code for runtime class loading.
-[`espresso/`](espresso/) | [Espresso][java-on-truffle], a meta-circular Java bytecode interpreter for the GraalVM.
-[`regex/`](regex/) | TRegex, a regular expression engine for other GraalVM languages.
-[`sdk/`](sdk/) | [GraalVM SDK][graalvm-sdk], long-term supported APIs of GraalVM.
-[`substratevm/`](substratevm/) | Framework for ahead-of-time (AOT) compilation with [Native Image][native-image].
-[`sulong/`](sulong/) | [Sulong][reference-sulong], an engine for running LLVM bitcode on GraalVM.
-[`tools/`](tools/) | Tools for Graal Languages implemented with the instrumentation framework.
-[`truffle/`](truffle/) | [Language implementation framework][truffle] for creating languages and tools.
-[`visualizer/`](visualizer/) | [Ideal Graph Visualizer (IGV)][igv], a tool for analyzing Graal compiler graphs.
-[`vm/`](vm/) | Components for building GraalVM distributions.
-[`wasm/`](wasm/) | [GraalWasm][reference-graalwasm], an engine for running WebAssembly programs on GraalVM.
-[`web-image/`](web-image/) | [Web Image](web-image/), an experimental WebAssembly backend for Native Image.
+| Profile | Runtime | IDE platform | Core-plugin compilation | JetBrains Air (external plugin) | JIT compiler | Garbage collector | First window | First type | Footprint | Peak footprint | Runs |
+|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|
+| With Air | JetBrains Runtime 25.0.4.1 | JIT-compiled | JIT-compiled | Installed separately; JIT-loaded | HotSpot (C1, C2) | G1 | 879 ± 73 ms | 2279 ± 288 ms | 1119 ± 110 MB | 1234 ± 26 MB | 10 |
+| With Air | GraalVM native image | AOT-compiled | AOT-compiled | Installed separately; JIT-loaded | Graal in Substrate VM (Ristretto) | Parallel | 531 ± 506 ms | 1382 ± 518 ms | 717 ± 80 MB | 815 ± 12 MB | 10 |
+| Without Air | JetBrains Runtime 25.0.4.1 | JIT-compiled | JIT-compiled | Not installed | HotSpot (C1, C2) | G1 | 805 ± 12 ms | 2070 ± 115 ms | 1139 ± 85 MB | 1214 ± 40 MB | 10 |
+| Without Air | GraalVM native image | AOT-compiled | AOT-compiled | Not installed | Graal in Substrate VM (Ristretto) | Parallel | 310 ± 12 ms | 1014 ± 22 ms | 578 ± 77 MB | 715 ± 7 MB | 10 |
 
-## Related Repositories
+- Scenario: open a sample project, open `src/Main.java`, and type one character.
+- First window: time from launch until a window is on screen.
+- First type: time from launch until the typed character appears in the editor.
+- Values are the mean ± standard deviation of 10 measured starts for each runtime and profile on macOS, 12 cores, and 24 GB.
+- [Method](intellij-mvp/README.md#compare-the-start-with-the-jvm)
 
-GraalVM provides additional languages, tools, and other components developed in related repositories. These are:
+## Try AWT and Swing on macOS
 
-Name         | Description
------------- | -------------
-[GraalJS] | Implementation of JavaScript and Node.js.
-[GraalPy] | Implementation of the Python language.
-[graalvm-reachability-metadata] | Reachability metadata for open-source libraries.
-[Native Build Tools][native-build-tools] | Build tool plugins for GraalVM Native Image.
-[setup-graalvm] | GitHub Action for GraalVM.
-[SimpleLanguage] | A simple example language built with the Truffle framework.
-[SimpleTool] | A simple example tool built with the Truffle framework.
+Build Substrate VM as described in the upstream documentation, then build your application:
 
-## Examples and Tutorials
+```shell
+mx -p substratevm build
+mx -p substratevm native-image -cp <classpath> <main-class>
+```
 
-Explore practical examples, deep-dive workshops, and language-specific demos for working with GraalVM.
+An image that uses AWT needs the files that the build places next to the executable, such as _shaders.metallib_, _libjsound.dylib_, and, with the patched JDK, the _fonts/_ directory.
 
-Name         | Description
------------- | -------------
-[GraalVM Demos][graalvm-demos] | Example applications highlighting GraalVM key features and best practices.
-[GraalVM Workshops and Tutorials][graalvm-workshops] | Workshops and tutorials to help you learn and apply GraalVM tools and capabilities.
-[Graal Languages - Demos and Guides][graal-languages-demos] | Demo applications and guides for GraalJS, GraalPy, GraalWasm, and other Graal Languages.
+## Where to Look
+
+- [Licensing basis for the NIK port](NIK_PORT_LICENSING.md): sources, licenses, obligations, and open points
+- [IntelliJ IDEA harness](intellij-mvp/README.md): input, how to run it, and milestones
+- _intellij/_: submodule with the IntelliJ IDEA sources and the changes to them
+- _labs-openjdk/_: submodule with the JDK and the JetBrains Runtime changes to it
+- [Cut and changed parts of IntelliJ IDEA](intellij-mvp/CUTS.md)
+- [JetBrains Runtime features and the cost of porting them](intellij-mvp/JBR_FEATURES.md), in Russian
+- [Agent and contributor notes](AGENTS.md), including the commit layout of this fork
 
 ## License
 
-GraalVM Community Edition is open source and distributed under [version 2 of the GNU General Public License with the “Classpath” Exception](LICENSE), which are the same terms as for Java. The licenses of the individual GraalVM components are generally derivative of the license of a particular language (see the table below).
-
-Component(s) | License
------------- | -------------
-[Espresso](espresso/LICENSE), [Ideal Graph Visualizer](visualizer/LICENSE), [Web Image](web-image/LICENSE) | GPL 2
-[GraalVM Compiler](compiler/LICENSE.md), [SubstrateVM](substratevm/LICENSE), [Tools](tools/LICENSE), [VM](vm/LICENSE_GRAALVM_CE) | GPL 2 with Classpath Exception
-[GraalVM SDK](sdk/LICENSE.md), [GraalWasm](wasm/LICENSE), [Truffle Framework](truffle/LICENSE.md), [TRegex](regex/LICENSE.md) | Universal Permissive License
-[Sulong](sulong/LICENSE) | 3-clause BSD
-
-
-[badge-bluesky]: https://img.shields.io/badge/-grey?logo=bluesky&logoColor=f5f5f5
-[badge-dl]: https://img.shields.io/badge/download-latest-blue
-[badge-docs]: https://img.shields.io/badge/docs-read-active
-[badge-gate]: https://img.shields.io/github/actions/workflow/status/oracle/graal/main.yml
-[badge-license]: https://img.shields.io/badge/license-GPLv2+CE-active
-[badge-linkedin]: https://custom-icon-badges.demolab.com/badge/-555?logo=linkedin-white&logoColor=fff
-[badge-medium]: https://img.shields.io/badge/-grey?logo=medium
-[badge-slack]: https://img.shields.io/badge/Slack-join-active
-[badge-x]: https://img.shields.io/badge/-grey?logo=X
-[badge-yt]: https://img.shields.io/badge/-grey?logo=youtube
-[community]: https://www.graalvm.org/community/
-[contributors]: https://www.graalvm.org/community/contributors/
-[docs]: https://www.graalvm.org/latest/docs/
-[downloads]: https://www.graalvm.org/downloads/
-[gate]: https://github.com/oracle/graal/actions/workflows/main.yml
-[getting-started]: https://www.graalvm.org/latest/docs/getting-started/
-[graal-languages-demos]: https://github.com/graalvm/graal-languages-demos/
-[graaljs]: https://github.com/oracle/graaljs
-[graalpy]: https://github.com/oracle/graalpython
-[graalvm-demos]: https://github.com/graalvm/graalvm-demos
-[graalvm-reachability-metadata]: https://github.com/oracle/graalvm-reachability-metadata
-[graalvm-sdk]: https://www.graalvm.org/sdk/javadoc/
-[graalvm-workshops]: https://github.com/graalvm/workshops
-[igv]: https://www.graalvm.org/latest/tools/igv/
-[issues]: https://github.com/oracle/graal/issues
-[java-on-truffle]: https://www.graalvm.org/latest/reference-manual/java-on-truffle/
-[native-build-tools]: https://github.com/graalvm/native-build-tools
-[native-image]: https://www.graalvm.org/native-image/
-[reference-compiler]: https://www.graalvm.org/latest/reference-manual/java/compiler/
-[reference-graalwasm]: https://www.graalvm.org/latest/reference-manual/wasm/
-[reference-sulong]: https://www.graalvm.org/latest/reference-manual/llvm/
-[reporting-vulnerabilities]: https://www.oracle.com/corporate/security-practices/assurance/vulnerability/reporting.html
-[setup-graalvm]: https://github.com/graalvm/setup-graalvm
-[simplelanguage]: https://github.com/graalvm/simplelanguage
-[simpletool]: https://github.com/graalvm/simpletool
-[slack]: https://www.graalvm.org/slack-invitation/
-[social-bluesky]: https://bsky.app/profile/graalvm.org
-[social-linkedin]: https://www.linkedin.com/company/graalvm/
-[social-medium]: https://medium.com/graalvm
-[social-x]: https://x.com/graalvm
-[social-youtube]: https://www.youtube.com/graalvm
-[truffle]: https://www.graalvm.org/graalvm-as-a-platform/language-implementation-framework/
-[website]: https://www.graalvm.org/
+The fork keeps the licenses of the upstream components.
+Most of GraalVM, including Substrate VM, is under GNU General Public License version 2 with the Classpath Exception.
+See _LICENSE_ and the license files of the individual suites.

@@ -1,0 +1,6 @@
+# The project files belong to the sample, although the repository ignores them elsewhere.
+!.idea/
+.idea/*
+!.idea/misc.xml
+!.idea/modules.xml
+!*.iml

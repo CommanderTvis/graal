@@ -134,6 +134,16 @@ public final class Target_java_lang_reflect_Method {
         }
         assert methodAccessor == null : "acquireMethodAccessor() method must not be called if `this` is in image heap.";
         if (methodAccessorFromMetadata == null || !dynamicAccessMetadata.satisfied()) {
+            if (methodAccessorFromMetadata == null && GuestStagingDependencyBridge.singleton().isRuntimeClassLoadingSupported()) {
+                /* Registered for queries only: the interpreter can invoke it, as a JVM would. */
+                Object interpreted = GuestStagingDependencyBridge.singleton().getInterpretedAccessor(SubstrateUtil.cast(this, Executable.class));
+                if (interpreted != null) {
+                    /* The root keeps it for the copies that reflection hands out later. */
+                    ReflectionHelper.getHolder(this).methodAccessorFromMetadata = (Target_jdk_internal_reflect_MethodAccessor) interpreted;
+                    methodAccessorFromMetadata = (Target_jdk_internal_reflect_MethodAccessor) interpreted;
+                    return methodAccessorFromMetadata;
+                }
+            }
             throw GuestStagingDependencyBridge.singleton().reportInvokedExecutable(SubstrateUtil.cast(this, Executable.class));
         }
         return methodAccessorFromMetadata;

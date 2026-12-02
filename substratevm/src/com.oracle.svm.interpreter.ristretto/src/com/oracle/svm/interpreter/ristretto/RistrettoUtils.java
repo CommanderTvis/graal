@@ -67,6 +67,8 @@ import com.oracle.svm.guest.staging.option.RuntimeOptionParser;
 import com.oracle.svm.guest.staging.option.RuntimeOptionValues;
 import com.oracle.svm.hosted.image.PreserveOptionsSupport;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedJavaField;
+import com.oracle.svm.interpreter.InterpreterKnownCompiledEntryPoints;
+import com.oracle.svm.interpreter.metadata.CremaResolvedJavaMethodImpl;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedJavaMethod;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedJavaType;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedObjectType;
@@ -209,7 +211,20 @@ public class RistrettoUtils {
         } else {
             throw GraalError.shouldNotReachHere("Unknown interpreter method " + method);
         }
-        return iMethod.hasNativeEntryPoint();
+        /*
+         * An image method that analysis did not compile has the not-compiled handler as its entry
+         * point. Calls to it must go through the interpreter entry, which runs its body from the
+         * class file or the code that Ristretto compiled from that body.
+         */
+        return iMethod.hasNativeEntryPoint() && !iMethod.getNativeEntryPoint().equal(InterpreterKnownCompiledEntryPoints.getMethodNotCompiledHandler());
+    }
+
+    /**
+     * Whether Ristretto profiles and compiles {@code method}: a method of a class loaded at run time,
+     * or an image method without code whose body was read from its class file.
+     */
+    public static boolean isRuntimeCompilable(InterpreterResolvedJavaMethod method) {
+        return method instanceof CremaResolvedJavaMethodImpl || method.hasLoadedBody();
     }
 
     public static boolean canInlineAOT(InterpreterResolvedJavaMethod method) {

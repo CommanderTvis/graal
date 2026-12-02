@@ -1,0 +1,1 @@
+STATIC sun.awt.ReproTitleBarPeer updateCustomTitleBar (Ljava/awt/peer/ComponentPeer;)V java.awt.Window.CustomTitleBarPeer update

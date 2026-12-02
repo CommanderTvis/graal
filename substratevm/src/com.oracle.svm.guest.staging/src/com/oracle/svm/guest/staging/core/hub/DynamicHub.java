@@ -74,7 +74,9 @@ import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -97,6 +99,8 @@ import com.oracle.svm.core.annotate.RecomputeFieldValue;
 import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
 import com.oracle.svm.core.annotate.TargetElement;
+import com.oracle.svm.core.hub.ClassFileReflectionSupport;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
 import com.oracle.svm.espresso.classfile.JavaKind;
 import com.oracle.svm.guest.staging.core.classinitialization.ClassInitializationInfo;
 import com.oracle.svm.shared.config.ObjectLayout;
@@ -146,7 +150,9 @@ import jdk.internal.access.SharedSecrets;
 import jdk.internal.misc.Unsafe;
 import jdk.internal.reflect.CallerSensitive;
 import jdk.internal.reflect.CallerSensitiveAdapter;
+import jdk.internal.reflect.ConstantPool;
 import jdk.internal.reflect.ReflectionFactory;
+import sun.reflect.annotation.AnnotationParser;
 import sun.reflect.annotation.AnnotationType;
 import sun.reflect.generics.factory.GenericsFactory;
 import sun.reflect.generics.repository.ClassRepository;
@@ -411,6 +417,11 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
     private static final int ADDITIONAL_FLAGS_INSTANTIATED_BIT = 0;
     /** Indicates whether this type is accessible through JNI class lookup. */
     private static final int ADDITIONAL_FLAGS_JNI_ACCESSIBLE_BIT = 1;
+    /**
+     * Indicates that the class file has run-time annotations whose types were missing at build time,
+     * so that run-time class loading reads the annotations from the class file when it can.
+     */
+    private static final int ADDITIONAL_FLAGS_INCOMPLETE_ANNOTATIONS_BIT = 2;
 
     /**
      * The hub for the component type of an array, or null if this hub is not an array hub.
@@ -798,6 +809,24 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
     }
 
     @Platforms(Platform.HOSTED_ONLY.class)
+    public void setIncompleteAnnotations() {
+        companion.additionalFlags = NumUtil.safeToUByte((companion.additionalFlags & 0xff) | makeFlag(ADDITIONAL_FLAGS_INCOMPLETE_ANNOTATIONS_BIT, true));
+    }
+
+    /** See {@code CremaSupport.prepareInstantiationAtRunTime}. */
+    public void markInstantiatedAtRunTime() {
+        assert RuntimeClassLoading.isSupported();
+        /* A raw write, like for run-time hubs: compiled code treats the field as stable. */
+        byte additionalFlags = NumUtil.safeToUByte((companion.additionalFlags & 0xff) | makeFlag(ADDITIONAL_FLAGS_INSTANTIATED_BIT, true));
+        writeByte(companion, DynamicHubOffsets.singleton().getCompanionAdditionalFlagsOffset(), additionalFlags);
+    }
+
+    /** Whether the image lacks some of the run-time annotations of the class file of this class. */
+    public boolean hasIncompleteAnnotations() {
+        return isFlagSet(companion.additionalFlags, ADDITIONAL_FLAGS_INCOMPLETE_ANNOTATIONS_BIT);
+    }
+
+    @Platforms(Platform.HOSTED_ONLY.class)
     public void setJNIAccessible() {
         companion.additionalFlags = NumUtil.safeToUByte((companion.additionalFlags & 0xff) | makeFlag(ADDITIONAL_FLAGS_JNI_ACCESSIBLE_BIT, true));
     }
@@ -924,7 +953,7 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
         if (bridge.isMetadataTracingEnabled() && bridge.shouldTraceMetadata(!classFlagSet, dynamicAccessMetadata != null && dynamicAccessMetadata.isPreserved())) {
             bridge.traceReflectionType(toClass(this));
         }
-        if (bridge.throwMissingRegistrationErrors() && !(classFlagSet && dynamicAccessMetadata != null && dynamicAccessMetadata.satisfied())) {
+        if (bridge.throwMissingRegistrationErrors() && !(classFlagSet && dynamicAccessMetadata != null && dynamicAccessMetadata.satisfied()) && !ClassFileReflectionSupport.answersFromClassFile(this)) {
             bridge.reportClassQuery(DynamicHub.toClass(this), methodName);
         }
     }
@@ -1178,6 +1207,12 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
             companion.canUnsafeAllocate = GuestStagingDependencyBridge.singleton().getImageUnsafeAllocationMetadata(this, encoded);
         }
         return companion.canUnsafeAllocate;
+    }
+
+    /** Run-time class loading lets any concrete class be allocated without registration. */
+    public void allowUnsafeAllocationAtRunTime() {
+        assert RuntimeClassLoading.isSupported();
+        companion.canUnsafeAllocate = RuntimeDynamicAccessMetadata.alwaysAvailable(false);
     }
 
     @Platforms(Platform.HOSTED_ONLY.class)
@@ -1639,7 +1674,7 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
             if (bridge.isMetadataTracingEnabled() && bridge.shouldTraceMetadata(!allFieldsRegistered, isPreserved())) {
                 traceFieldLookup(fieldName, field, publicOnly);
             }
-            if (throwMissingErrors && !allFieldsRegistered) {
+            if (throwMissingErrors && !allFieldsRegistered && !ClassFileReflectionSupport.answersFromClassFile(this)) {
                 bridge.reportFieldQuery(clazz, fieldName);
             }
             /*
@@ -1720,7 +1755,7 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
             if (bridge.isMetadataTracingEnabled() && bridge.shouldTraceMetadata(missingMetadata, isPreserved())) {
                 traceMethodLookup(methodName, parameterTypes, method, publicOnly);
             }
-            if (throwMissingErrors && missingMetadata) {
+            if (throwMissingErrors && missingMetadata && !ClassFileReflectionSupport.answersFromClassFile(this)) {
                 bridge.reportMethodQuery(clazz, methodName, parameterTypes);
             }
             /*
@@ -2354,6 +2389,9 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
             return GuestStagingDependencyBridge.singleton().getImageDeclaredFields(this, 0, publicOnly);
         } else if (isRuntimeLoaded()) {
             return getDeclaredFields0(publicOnly, companion.reflectionMetadata, getLayerId());
+        } else if (RuntimeClassLoading.isSupported()) {
+            return ClassFileReflectionSupport.declaredMembers(this, () -> GuestStagingDependencyBridge.singleton().getImageDeclaredFields(this, encodedReflectionMetadata(), publicOnly),
+                            isClassFlagSet(ALL_DECLARED_FIELDS_FLAG), publicOnly, ClassFileReflectionSupport::classFileFields, Field[]::new);
         } else {
             return GuestStagingDependencyBridge.singleton().getImageDeclaredFields(this, encodedReflectionMetadata(), publicOnly);
         }
@@ -2372,6 +2410,9 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
             return GuestStagingDependencyBridge.singleton().getImageDeclaredMethods(this, 0, publicOnly);
         } else if (isRuntimeLoaded()) {
             return getDeclaredMethods0(publicOnly, companion.reflectionMetadata, getLayerId());
+        } else if (RuntimeClassLoading.isSupported()) {
+            return ClassFileReflectionSupport.declaredMembers(this, () -> GuestStagingDependencyBridge.singleton().getImageDeclaredMethods(this, encodedReflectionMetadata(), publicOnly),
+                            isClassFlagSet(ALL_DECLARED_METHODS_FLAG), publicOnly, ClassFileReflectionSupport::classFileMethods, Method[]::new);
         } else {
             return GuestStagingDependencyBridge.singleton().getImageDeclaredMethods(this, encodedReflectionMetadata(), publicOnly);
         }
@@ -2390,6 +2431,9 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
             return GuestStagingDependencyBridge.singleton().getImageDeclaredConstructors(this, 0, publicOnly);
         } else if (isRuntimeLoaded()) {
             return getDeclaredConstructors0(publicOnly, companion.reflectionMetadata, getLayerId());
+        } else if (RuntimeClassLoading.isSupported()) {
+            return ClassFileReflectionSupport.declaredMembers(this, () -> GuestStagingDependencyBridge.singleton().getImageDeclaredConstructors(this, encodedReflectionMetadata(), publicOnly),
+                            isClassFlagSet(ALL_DECLARED_CONSTRUCTORS_FLAG), publicOnly, ClassFileReflectionSupport::classFileConstructors, Constructor<?>[]::new);
         } else {
             return GuestStagingDependencyBridge.singleton().getImageDeclaredConstructors(this, encodedReflectionMetadata(), publicOnly);
         }
@@ -2466,7 +2510,51 @@ public final class DynamicHub implements AnnotatedElement, java.lang.reflect.Typ
     private native Target_java_lang_Class_AnnotationData annotationData();
 
     @KeepOriginal
+    @TargetElement(onlyWith = RuntimeClassLoading.NoRuntimeClassLoading.class)
     private native Target_java_lang_Class_AnnotationData createAnnotationData(int redefinitionCount);
+
+    /**
+     * With run-time class loading, an image class registered for no reflection takes its annotations
+     * from its class file, like a JVM. Otherwise this is the JDK method.
+     */
+    @Substitute
+    @TargetElement(name = "createAnnotationData", onlyWith = RuntimeClassLoading.WithRuntimeClassLoading.class)
+    @BasedOnJDKFile("https://github.com/graalvm/labs-openjdk/blob/jvmci-25.6-b27/src/java.base/share/classes/java/lang/Class.java#L3669-L3700")
+    private Target_java_lang_Class_AnnotationData createAnnotationDataWithClassFile(int redefinitionCount) {
+        Map<Class<? extends Annotation>, Annotation> declaredAnnotations = null;
+        byte[] rawAnnotations = getRawAnnotations();
+        if ((rawAnnotations == null || hasIncompleteAnnotations()) && !isRuntimeLoaded()) {
+            ClassFileReflectionSupport.ClassFileAnnotations classFile = ClassFileReflectionSupport.ClassFileAnnotations.of(DynamicHub.toClass(this));
+            if (classFile != null) {
+                declaredAnnotations = AnnotationParser.parseAnnotations(classFile.rawAnnotations(), SubstrateUtil.cast(classFile.constantPool(), ConstantPool.class), DynamicHub.toClass(this));
+            }
+        }
+        if (declaredAnnotations == null) {
+            declaredAnnotations = AnnotationParser.parseAnnotations(rawAnnotations, SubstrateUtil.cast(getConstantPool(), ConstantPool.class), DynamicHub.toClass(this));
+        }
+        DynamicHub superClass = getSuperHub();
+        Map<Class<? extends Annotation>, Annotation> annotations = null;
+        if (superClass != null) {
+            Map<Class<? extends Annotation>, Annotation> superAnnotations = superClass.annotationData().annotations;
+            for (Map.Entry<Class<? extends Annotation>, Annotation> e : superAnnotations.entrySet()) {
+                Class<? extends Annotation> annotationClass = e.getKey();
+                if (AnnotationType.getInstance(annotationClass).isInherited()) {
+                    if (annotations == null) {
+                        annotations = LinkedHashMap.newLinkedHashMap(Math.max(declaredAnnotations.size(), Math.min(12, declaredAnnotations.size() + superAnnotations.size())));
+                    }
+                    annotations.put(annotationClass, e.getValue());
+                }
+            }
+        }
+        if (annotations == null) {
+            annotations = declaredAnnotations;
+        } else {
+            annotations.putAll(declaredAnnotations);
+        }
+        Target_java_lang_Class_AnnotationData result = new Target_java_lang_Class_AnnotationData();
+        result.constructor(annotations, declaredAnnotations, redefinitionCount);
+        return result;
+    }
 
     @Substitute
     private Class<?>[] getPermittedSubclasses0() {
@@ -2642,6 +2730,12 @@ final class Target_java_lang_Class_EnclosingMethodInfo {
 
 @TargetClass(className = "java.lang.Class", innerClass = "AnnotationData")
 final class Target_java_lang_Class_AnnotationData {
+    @Alias //
+    Map<Class<? extends Annotation>, Annotation> annotations;
+
+    @Alias
+    @TargetElement(name = TargetElement.CONSTRUCTOR_NAME)
+    native void constructor(Map<Class<? extends Annotation>, Annotation> annotationsArg, Map<Class<? extends Annotation>, Annotation> declaredAnnotationsArg, int redefinedCount);
 }
 
 @TargetClass(className = "java.lang.PublicMethods", innerClass = "MethodList")

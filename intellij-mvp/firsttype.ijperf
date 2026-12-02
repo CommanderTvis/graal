@@ -1,0 +1,3 @@
+%openFile -file src/Main.java -dsa
+%delayType 0|x
+%saveDocumentsAndSettings

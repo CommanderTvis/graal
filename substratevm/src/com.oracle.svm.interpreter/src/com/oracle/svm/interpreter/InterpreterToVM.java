@@ -49,6 +49,7 @@ import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.core.hub.DynamicHubUtils;
 import com.oracle.svm.guest.staging.core.hub.LayoutEncoding;
 import com.oracle.svm.core.hub.RuntimeClassLoading;
+import com.oracle.svm.core.hub.crema.CremaSupport;
 import com.oracle.svm.core.hub.crema.CremaResolvedJavaMethod;
 import com.oracle.svm.guest.staging.meta.MethodRef;
 import com.oracle.svm.core.monitor.MonitorInflationCause;
@@ -817,7 +818,7 @@ public final class InterpreterToVM {
              * reflection-specific InstantiationException used by Unsafe.allocateInstance.
              */
             throw SemanticJavaException.raiseInstantiationError(clazz.getName());
-        } else if (!hub.isInstantiated()) {
+        } else if (!hub.isInstantiated() && !(RuntimeClassLoading.isSupported() && CremaSupport.singleton().prepareInstantiationAtRunTime(hub))) {
             throw InterpreterUtil.shouldNotReachHere("Cannot allocate type that is not marked as instantiated: %s", clazz.getName());
         }
     }
@@ -942,6 +943,11 @@ public final class InterpreterToVM {
         return peekAtInterpreterVTable(objectType, idx);
     }
 
+    @AlwaysInline("Keep the check of abstract selections on the dispatch fast path")
+    private static InterpreterResolvedJavaMethod orInheritedImplementation(InterpreterResolvedObjectType receiverType, InterpreterResolvedJavaMethod selected) {
+        return selected.isAbstract() && RuntimeClassLoading.isSupported() ? ClassFileMethodBodies.implementation(receiverType, selected) : selected;
+    }
+
     @AlwaysInline("Share receiver metadata access between dispatch paths")
     private static InterpreterResolvedObjectType getInterpreterObjectType(Class<?> thisClass) {
         ResolvedJavaType thisType;
@@ -1002,7 +1008,8 @@ public final class InterpreterToVM {
         }
 
         int index = seedMethod.getVTableIndex() + InterpreterResolvedObjectType.itableOffsetToIndex(offset);
-        InterpreterResolvedJavaMethod target = peekAtInterpreterVTable(getInterpreterObjectType(receiverClass), index);
+        InterpreterResolvedObjectType receiverType = getInterpreterObjectType(receiverClass);
+        InterpreterResolvedJavaMethod target = orInheritedImplementation(receiverType, peekAtInterpreterVTable(receiverType, index));
         return invokeResolvedTarget(seedMethod, target, calleeArgs, stayInInterpreter, trace);
     }
 
@@ -1073,7 +1080,8 @@ public final class InterpreterToVM {
                 // Arrays do not have a vtable
                 return seedMethod;
             } else {
-                return peekAtInterpreterVTable(seedMethod.getDeclaringClass(), receiverClass, seedMethod.getVTableIndex(), callKind == CallKind.ITABLE_LOOKUP);
+                InterpreterResolvedJavaMethod selected = peekAtInterpreterVTable(seedMethod.getDeclaringClass(), receiverClass, seedMethod.getVTableIndex(), callKind == CallKind.ITABLE_LOOKUP);
+                return selected.isAbstract() ? orInheritedImplementation(getInterpreterObjectType(receiverClass), selected) : selected;
             }
         } else if (isVirtual && seedMethod.isDevirtualized()) {
             InterpreterResolvedJavaMethod target = seedMethod.devirtualizationTarget();
@@ -1107,6 +1115,11 @@ public final class InterpreterToVM {
         boolean canBeInterpreterInvoked = canBeInterpreterInvoked(target);
         boolean canBeAOTCalled = canBeAOTCalled(target);
 
+        if (!canBeInterpreterInvoked && !canBeAOTCalled && RuntimeClassLoading.isSupported()) {
+            /* The image has no code for the method, so run the body that its class file has. */
+            canBeInterpreterInvoked = ClassFileMethodBodies.load(target);
+        }
+
         if (!canBeInterpreterInvoked && !canBeAOTCalled) {
             String source;
             String reason = "Unable to call method because it can neither be interpreted, nor does it have a valid native entry point.";
@@ -1121,6 +1134,16 @@ public final class InterpreterToVM {
                     reason = MetadataUtil.fmt("Class %s was not preserved during image build.%nConsider using '-H:Preserve=package=%s'.", target.getDeclaringClass().toClassName(), dotPkg);
                 }
                 if (target.getNativeEntryPoint().equal(InterpreterKnownCompiledEntryPoints.getMethodNotCompiledHandler())) {
+                    if (RuntimeClassLoading.isSupported()) {
+                        /*
+                         * A class loaded at run time can call any method that the image contains.
+                         * Report this one as a linkage error that the caller can handle.
+                         */
+                        throw SemanticJavaException.raise(new NoSuchMethodError(MetadataUtil.fmt(
+                                        "%s has no code in the image because analysis did not reach it, and its body cannot be read from a class file because %s.%n" +
+                                                        "Consider using '-H:Preserve=package=%s'.",
+                                        target.format("%H.%n(%p)"), ClassFileMethodBodies.whyNoBody(target), dotPkg)));
+                    }
                     reason = MetadataUtil.fmt(
                                     "Trying to dispatch to compiled code for AOT method %s but it was not compiled because it was not seen as reachable by analysis.%nConsider using '-H:Preserve=package=%s'",
                                     target, dotPkg);

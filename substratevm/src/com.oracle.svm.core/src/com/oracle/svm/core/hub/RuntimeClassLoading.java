@@ -36,6 +36,7 @@ import org.graalvm.nativeimage.Platforms;
 import com.oracle.svm.core.SubstrateOptions;
 import com.oracle.svm.core.hub.crema.CremaSupport;
 import com.oracle.svm.core.hub.registry.ClassRegistries;
+import com.oracle.svm.core.jdk.JRTSupport;
 import com.oracle.svm.core.util.UserError;
 import com.oracle.svm.espresso.classfile.descriptors.Symbol;
 import com.oracle.svm.espresso.classfile.descriptors.Type;
@@ -105,6 +106,25 @@ public class RuntimeClassLoading {
         @Option(help = "Enable interpreter JNI registration fallback for non-registered AOT classes, methods, and fields. Requires runtime class loading.", stability = EXPERIMENTAL) //
         public static final HostedOptionKey<Boolean> JNIRegistrationFallback = new HostedOptionKey<>(false, Options::validateJNIRegistrationFallback);
 
+        @Option(help = "Let classes loaded at run time call any method of a JDK class that the image contains, and reflect on its members, as on a JVM: " +
+                        "a method that the image has no code for runs the body of the class file in the lib/modules file of java.home, which must be the JDK that built the image. " +
+                        "Requires runtime class loading and the jrt file system.", stability = EXPERIMENTAL) //
+        public static final HostedOptionKey<Boolean> JDKBodiesFromClassFile = new HostedOptionKey<>(false, Options::validateJDKBodiesFromClassFile);
+
+        private static void validateJDKBodiesFromClassFile(HostedOptionKey<Boolean> optionKey) {
+            if (!optionKey.getValue()) {
+                return;
+            }
+            if (!RuntimeClassLoading.getValue()) {
+                throw UserError.invalidOptionValue(JDKBodiesFromClassFile, JDKBodiesFromClassFile.getValue(),
+                                "Requires runtime class loading, please use " + SubstrateOptionsParser.commandArgument(RuntimeClassLoading, "+"));
+            }
+            if (!JRTSupport.Options.AllowJRTFileSystem.getValue()) {
+                throw UserError.invalidOptionValue(JDKBodiesFromClassFile, JDKBodiesFromClassFile.getValue(),
+                                "Reads the class files of java.home, please use " + SubstrateOptionsParser.commandArgument(JRTSupport.Options.AllowJRTFileSystem, "+"));
+            }
+        }
+
         private static void validateRuntimeClassLoading(HostedOptionKey<Boolean> optionKey) {
             if (!optionKey.getValue()) {
                 return;
@@ -159,6 +179,15 @@ public class RuntimeClassLoading {
     @Fold
     public static boolean isSupported() {
         return Options.RuntimeClassLoading.getValue();
+    }
+
+    /**
+     * Whether methods of JDK classes that the image has no code for run the bodies of the class files
+     * of java.home, see {@link Options#JDKBodiesFromClassFile}.
+     */
+    @Fold
+    public static boolean jdkBodiesFromClassFile() {
+        return Options.JDKBodiesFromClassFile.getValue();
     }
 
     @Fold

@@ -643,7 +643,8 @@ public final class RuntimeBootModuleLayerSupport {
         if (!(moduleReader instanceof jdk.internal.module.ModulePatcher.PatchedModuleReader)) {
             return null;
         }
-        jdk.internal.loader.Resource resource = SubstrateUtil.cast(moduleReader, Target_jdk_internal_module_ModulePatcher_PatchedModuleReader.class).findResource(resourceName);
+        /* The run-time image of the JDK provides the other classes of the module, as with HotSpot. */
+        jdk.internal.loader.Resource resource = SubstrateUtil.cast(moduleReader, Target_jdk_internal_module_ModulePatcher_PatchedModuleReader.class).findResourceInPatch(resourceName);
         if (resource == null) {
             return null;
         }

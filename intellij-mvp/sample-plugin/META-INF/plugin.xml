@@ -1,0 +1,17 @@
+<idea-plugin>
+  <id>sample.hello</id>
+  <name>Hello from a Loaded Plugin</name>
+  <version>1.0</version>
+  <vendor>sample</vendor>
+  <description>The smallest plugin that the IDE calls through an extension point and an action. It is loaded at run time and is no part of the native image.</description>
+  <idea-version since-build="262"/>
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <postStartupActivity implementation="sample.hello.HelloStartup"/>
+  </extensions>
+
+  <actions>
+    <action id="sample.hello.Hello" class="sample.hello.HelloAction" text="Say Hello"/>
+  </actions>
+</idea-plugin>

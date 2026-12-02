@@ -30,7 +30,6 @@ import java.lang.module.ModuleReader;
 import java.lang.module.ModuleReference;
 import java.lang.ref.SoftReference;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
@@ -167,12 +166,16 @@ final class Target_jdk_internal_loader_BuiltinClassLoader {
     @BasedOnJDKFile("https://github.com/graalvm/labs-openjdk/blob/jdk-25+20/src/java.base/share/classes/jdk/internal/loader/BuiltinClassLoader.java#L483-L492")
     private URL findResourceOnClassPath(String name) {
         ClassLoader loader = SubstrateUtil.cast(this, ClassLoader.class);
-        URL url = ResourcesHelper.findEmbeddedResourceEntry(loader, name) ? ResourcesHelper.nameToResourceURL(loader, name) : null;
-        if (url != null) {
-            return url;
-        }
         if (hasClassPath()) {
-            return ucp.findResource(name);
+            /* As on a JVM, the class path of the run answers; the image's copy is the fallback. */
+            URL url = ucp.findResource(name);
+            if (url != null) {
+                return url;
+            }
+        }
+        URL url = ResourcesHelper.findEmbeddedResourceEntry(loader, name) ? ResourcesHelper.nameToResourceURL(loader, name) : null;
+        if (url != null || hasClassPath()) {
+            return url;
         }
         if (ResourcesHelper.isBootLoader(loader)) {
             return null;
@@ -186,10 +189,21 @@ final class Target_jdk_internal_loader_BuiltinClassLoader {
     @BasedOnJDKFile("https://github.com/graalvm/labs-openjdk/blob/jdk-25+20/src/java.base/share/classes/jdk/internal/loader/BuiltinClassLoader.java#L497-L504")
     private Enumeration<URL> findResourcesOnClassPath(String name) throws IOException {
         ClassLoader loader = SubstrateUtil.cast(this, ClassLoader.class);
+        if (hasClassPath()) {
+            /*
+             * As on a JVM, the class path of the run lists each resource once. The copies that the
+             * image embeds from the same files would repeat them, so they only stand in when the
+             * class path has none.
+             */
+            List<URL> classPathResources = Collections.list(ucp.findResources(name));
+            if (!classPathResources.isEmpty()) {
+                return Collections.enumeration(classPathResources);
+            }
+        }
         List<URL> embeddedResources = ResourcesHelper.findEmbeddedResourceEntry(loader, name) ? ResourcesHelper.nameToResourceListURLs(loader, name) : List.of();
         if (embeddedResources.isEmpty()) {
             if (hasClassPath()) {
-                return ucp.findResources(name);
+                return Collections.emptyEnumeration();
             }
             if (ResourcesHelper.isBootLoader(loader)) {
                 return Collections.emptyEnumeration();
@@ -197,12 +211,7 @@ final class Target_jdk_internal_loader_BuiltinClassLoader {
             ResourcesHelper.reportMissingEmbeddedResourceMetadata(loader, name);
             return Collections.emptyEnumeration();
         }
-        List<URL> resources = new ArrayList<>(embeddedResources);
-        Enumeration<URL> classPathResources = hasClassPath() ? ucp.findResources(name) : Collections.emptyEnumeration();
-        while (classPathResources.hasMoreElements()) {
-            resources.add(classPathResources.nextElement());
-        }
-        return Collections.enumeration(resources);
+        return Collections.enumeration(embeddedResources);
     }
 
     static final class NewConcurrentHashMap implements FieldValueTransformer {

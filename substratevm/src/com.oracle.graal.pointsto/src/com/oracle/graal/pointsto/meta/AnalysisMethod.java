@@ -64,6 +64,7 @@ import com.oracle.graal.pointsto.reports.ReportUtils;
 import com.oracle.graal.pointsto.util.AnalysisError;
 import com.oracle.graal.pointsto.util.AtomicUtils;
 import com.oracle.graal.pointsto.util.ConcurrentLightHashSet;
+import com.oracle.graal.pointsto.util.EncodedGraphStore;
 import com.oracle.svm.sdk.staging.hosted.layeredimage.LayeredCompilationSupport;
 import com.oracle.svm.sdk.staging.layeredimage.LayeredCompilationBehavior;
 import com.oracle.svm.sdk.staging.layeredimage.LayeredCompilationBehavior.Behavior;
@@ -146,7 +147,11 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
     private final boolean hasNeverInlineDirective;
     private final boolean hasNeverStrengthenGraphWithConstantsDirective;
     private final ExceptionHandler[] exceptionHandlers;
-    private final LocalVariableTable localVariableTable;
+    /**
+     * Whether there is a table of the local variables. The table itself is created on request:
+     * few methods are ever asked for it, and it has an object for each variable.
+     */
+    private final boolean hasLocalVariableTable;
     private final String name;
     private final String qualifiedName;
     private final int modifiers;
@@ -191,7 +196,8 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
     private final AtomicReference<GraphCacheEntry> parsedGraphCacheState = new AtomicReference<>(GraphCacheEntry.UNPARSED);
     private final AtomicBoolean trackedGraphPersisted = new AtomicBoolean(false);
 
-    private EncodedGraph analyzedGraph;
+    /** The graph, or what stands for it while it is not in the Java heap, see {@link EncodedGraphStore}. */
+    private Object analyzedGraph;
 
     /**
      * Concrete methods that could possibly be called when calling this method. This also includes
@@ -276,24 +282,8 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
             }
         }
 
-        LocalVariableTable analysisLocalVariableTable = null;
-        if (wrapped.getLocalVariableTable() != null) {
-            try {
-                Local[] origLocals = wrapped.getLocalVariableTable().getLocals();
-                Local[] newLocals = new Local[origLocals.length];
-                ResolvedJavaType accessingClass = declaringClass.getWrapped();
-                for (int i = 0; i < newLocals.length; ++i) {
-                    Local origLocal = origLocals[i];
-                    ResolvedJavaType origLocalType = origLocal.getType() instanceof ResolvedJavaType ? (ResolvedJavaType) origLocal.getType() : origLocal.getType().resolve(accessingClass);
-                    AnalysisType type = universe.lookup(origLocalType);
-                    newLocals[i] = new Local(origLocal.getName(), type, origLocal.getStartBCI(), origLocal.getEndBCI(), origLocal.getSlot());
-                }
-                analysisLocalVariableTable = new LocalVariableTable(newLocals);
-            } catch (LinkageError | UnsupportedFeatureException | BytecodeParserError e) {
-                // in this case, localVariableTable = null
-            }
-        }
-        localVariableTable = analysisLocalVariableTable;
+        /* Creating the table here adds the types of the variables to the universe, as it always did. */
+        hasLocalVariableTable = createLocalVariableTable(universe) != null;
 
         this.methodVariantsMap = methodVariantsMap;
 
@@ -330,7 +320,7 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
         hasNeverInlineDirective = original.hasNeverInlineDirective;
         hasNeverStrengthenGraphWithConstantsDirective = original.hasNeverStrengthenGraphWithConstantsDirective;
         exceptionHandlers = original.exceptionHandlers;
-        localVariableTable = original.localVariableTable;
+        hasLocalVariableTable = original.hasLocalVariableTable;
         parsingContextMaxDepth = original.parsingContextMaxDepth;
 
         name = createName(wrapped, methodVariantKey);
@@ -475,6 +465,15 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
     }
 
     public void cleanupAfterAnalysis() {
+        clearParsedGraphs();
+    }
+
+    /**
+     * Drops the parsed graphs once the analysis has finished. After that, the method cannot be
+     * parsed again: {@link #ensureGraphParsed} returns {@code null}. The
+     * {@link #getAnalyzedGraph() analyzed graph} is not affected.
+     */
+    public void clearParsedGraphs() {
         GraphCacheEntry graphCacheEntry = parsedGraphCacheState.get();
         if (graphCacheEntry != GraphCacheEntry.CLEARED) {
             parsedGraphCacheState.set(GraphCacheEntry.CLEARED);
@@ -1010,7 +1009,32 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
 
     @Override
     public LocalVariableTable getLocalVariableTable() {
-        return localVariableTable;
+        return hasLocalVariableTable ? createLocalVariableTable(getUniverse()) : null;
+    }
+
+    /**
+     * The table of the local variables of the wrapped method, with the types of the variables as
+     * types of this universe, or {@code null} if there is no table or a type cannot be resolved.
+     */
+    private LocalVariableTable createLocalVariableTable(AnalysisUniverse universe) {
+        LocalVariableTable wrappedTable = wrapped.getLocalVariableTable();
+        if (wrappedTable == null) {
+            return null;
+        }
+        try {
+            Local[] origLocals = wrappedTable.getLocals();
+            Local[] newLocals = new Local[origLocals.length];
+            ResolvedJavaType accessingClass = declaringClass.getWrapped();
+            for (int i = 0; i < newLocals.length; ++i) {
+                Local origLocal = origLocals[i];
+                ResolvedJavaType origLocalType = origLocal.getType() instanceof ResolvedJavaType ? (ResolvedJavaType) origLocal.getType() : origLocal.getType().resolve(accessingClass);
+                AnalysisType type = universe.lookup(origLocalType);
+                newLocals[i] = new Local(origLocal.getName(), type, origLocal.getStartBCI(), origLocal.getEndBCI(), origLocal.getSlot());
+            }
+            return new LocalVariableTable(newLocals);
+        } catch (LinkageError | UnsupportedFeatureException | BytecodeParserError e) {
+            return null;
+        }
     }
 
     @Override
@@ -1382,11 +1406,12 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
     }
 
     public StructuredGraph decodeAnalyzedGraph(DebugContext debug, Iterable<EncodedNodeReference> nodeReferences) {
-        if (analyzedGraph == null) {
+        EncodedGraph graph = getAnalyzedGraph();
+        if (graph == null) {
             return null;
         }
 
-        return decodeAnalyzedGraph(debug, nodeReferences, analyzedGraph.trackNodeSourcePosition(), analyzedGraph.isRecordingInlinedMethods(), GraphDecoder::new);
+        return decodeAnalyzedGraph(debug, nodeReferences, graph, graph.trackNodeSourcePosition(), graph.isRecordingInlinedMethods(), GraphDecoder::new);
     }
 
     /**
@@ -1395,10 +1420,15 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
      */
     public StructuredGraph decodeAnalyzedGraph(DebugContext debug, Iterable<EncodedNodeReference> nodeReferences, boolean trackNodeSourcePosition, boolean recordInlinedMethods,
                     BiFunction<Architecture, StructuredGraph, GraphDecoder> decoderProvider) {
-        if (analyzedGraph == null) {
+        EncodedGraph graph = getAnalyzedGraph();
+        if (graph == null) {
             return null;
         }
+        return decodeAnalyzedGraph(debug, nodeReferences, graph, trackNodeSourcePosition, recordInlinedMethods, decoderProvider);
+    }
 
+    private StructuredGraph decodeAnalyzedGraph(DebugContext debug, Iterable<EncodedNodeReference> nodeReferences, EncodedGraph graph, boolean trackNodeSourcePosition,
+                    boolean recordInlinedMethods, BiFunction<Architecture, StructuredGraph, GraphDecoder> decoderProvider) {
         var allowAssumptions = getUniverse().hostVM().allowAssumptions(this);
         StructuredGraph result = new StructuredGraph.Builder(debug.getOptions(), debug, allowAssumptions)
                         .method(this)
@@ -1406,32 +1436,40 @@ public abstract class AnalysisMethod extends AnalysisElement implements WrappedJ
                         .recordInlinedMethods(recordInlinedMethods)
                         .build();
         GraphDecoder decoder = decoderProvider.apply(AnalysisParsedGraph.HOST_ARCHITECTURE, result);
-        decoder.decode(analyzedGraph, nodeReferences);
+        decoder.decode(graph, nodeReferences);
         /*
          * Since we are merely decoding the graph, the resulting graph should have the same
          * assumptions as the analyzed graph.
          */
         switch (allowAssumptions) {
             case YES -> {
-                assert analyzedGraph.getAssumptions().equals(result.getAssumptions()) : this;
+                assert graph.getAssumptions().equals(result.getAssumptions()) : this;
             }
             case NO -> {
-                assert analyzedGraph.getAssumptions() == null && result.getAssumptions() == null : this;
+                assert graph.getAssumptions() == null && result.getAssumptions() == null : this;
             }
         }
         return result;
     }
 
     public void setAnalyzedGraph(EncodedGraph analyzedGraph) {
-        this.analyzedGraph = analyzedGraph;
+        this.analyzedGraph = getUniverse().getEncodedGraphStores().putAnalyzed(analyzedGraph);
     }
 
     public void clearAnalyzedGraph() {
         this.analyzedGraph = null;
     }
 
+    /**
+     * Returns the graph that the static analysis processed. The graph may have to be read from a
+     * file, so use {@link #hasAnalyzedGraph()} to only find out whether there is one.
+     */
     public EncodedGraph getAnalyzedGraph() {
-        return analyzedGraph;
+        return EncodedGraphStore.resolve(analyzedGraph);
+    }
+
+    public boolean hasAnalyzedGraph() {
+        return analyzedGraph != null;
     }
 
     @Override

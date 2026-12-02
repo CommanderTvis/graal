@@ -95,6 +95,7 @@ import com.oracle.svm.core.configure.ConditionalRuntimeValue;
 import com.oracle.svm.guest.staging.configure.RuntimeDynamicAccessMetadata;
 import com.oracle.svm.core.encoder.SymbolEncoder;
 import com.oracle.svm.core.hub.DynamicHubUtils;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
 import com.oracle.svm.core.imagelayer.ImageLayerBuildingSupport;
 import com.oracle.svm.jvmci.shared.meta.SharedField;
 import com.oracle.svm.guest.staging.reflect.target.EncodedRuntimeMetadataSupplier;
@@ -127,6 +128,7 @@ import com.oracle.svm.shared.singletons.traits.LayeredCallbacksSingletonTrait;
 import com.oracle.svm.shared.singletons.traits.SingletonLayeredCallbacks;
 import com.oracle.svm.shared.singletons.traits.SingletonLayeredCallbacksSupplier;
 import com.oracle.svm.shared.singletons.traits.SingletonTraits;
+import com.oracle.svm.shared.util.LogUtils;
 import com.oracle.svm.shared.util.ReflectionUtil;
 import com.oracle.svm.shared.util.VMError;
 import com.oracle.svm.util.GuestAccess;
@@ -852,6 +854,12 @@ public class RuntimeMetadataEncoderImpl implements RuntimeMetadataEncoder {
                 int enclosingMethodInfoIndex = classMetadata.enclosingMethodInfo instanceof Throwable
                                 ? encodeErrorIndex((Throwable) classMetadata.enclosingMethodInfo)
                                 : encodeAndAddElement(buf, b -> encodeEnclosingMethodInfo(b, (Object[]) classMetadata.enclosingMethodInfo));
+                boolean incompleteAnnotations = lacksClassFileAnnotations(declaringType, classMetadata.annotations);
+                if (incompleteAnnotations) {
+                    /* The build-time annotations stay the answer when the class file is missing. */
+                    hub.setIncompleteAnnotations();
+                    incompleteAnnotationTypes++;
+                }
                 int annotationsIndex = addEncodedElement(buf, encodeAnnotations(classMetadata.annotations));
                 int typeAnnotationsIndex = addEncodedElement(buf, encodeTypeAnnotations(classMetadata.typeAnnotations));
                 int classesEncodingIndex = encodeAndAddCollection(buf, classMetadata.classes, classLookupErrors.get(declaringType), this::encodeType, false);
@@ -862,7 +870,7 @@ public class RuntimeMetadataEncoderImpl implements RuntimeMetadataEncoder {
                     DynamicHubUtils.setHubMetadata(hub, enclosingMethodInfoIndex, annotationsIndex, typeAnnotationsIndex, classesEncodingIndex, permittedSubclassesIndex, nestMembersEncodingIndex,
                                     signersEncodingIndex);
                 }
-                if (assignEmptyAnnotationData && classMetadata.annotations.length == 0) {
+                if (assignEmptyAnnotationData && classMetadata.annotations.length == 0 && !incompleteAnnotations) {
                     HostedClass superclass = declaringType.getSuperclass();
                     if (superclass == null || hasNoInheritableAnnotations(superclass, inheritedAnnotationType, cachedNoInheritableAnnotations)) {
                         DynamicHubUtils.setEmptyAnnotationData(hub);
@@ -899,6 +907,9 @@ public class RuntimeMetadataEncoderImpl implements RuntimeMetadataEncoder {
             }
         }
         install(buf);
+        if (incompleteAnnotationTypes > 0) {
+            LogUtils.info("Run-time class loading reads the annotations of " + incompleteAnnotationTypes + " classes from their class files, which have annotation types that the build lacks.");
+        }
         RuntimeMetadataEncoding.currentLayer().trimReflectionMetadataEncoding();
         /* Enable field recomputers in reflection objects to see the computed values */
         ImageSingletons.add(EncodedRuntimeMetadataSupplier.class, encodings);
@@ -986,6 +997,34 @@ public class RuntimeMetadataEncoderImpl implements RuntimeMetadataEncoder {
         }
         encodeBytes(buf, encoding);
         return offset;
+    }
+
+    private int incompleteAnnotationTypes;
+
+    private static final Method GET_RAW_ANNOTATIONS = ReflectionUtil.lookupMethod(Class.class, "getRawAnnotations");
+
+    /**
+     * Whether the class file of an application class has run-time annotations that the image cannot
+     * encode, because their types were missing at build time. With run-time class loading, such a
+     * class then takes all its annotations from its class file at run time, where the class path of
+     * the run may provide those types.
+     */
+    private static boolean lacksClassFileAnnotations(HostedType type, AnnotationValue[] annotations) {
+        if (!RuntimeClassLoading.isSupported() || type.isArray()) {
+            return false;
+        }
+        Class<?> javaClass = OriginalClassProvider.getJavaClass(type);
+        if (javaClass == null || javaClass.getClassLoader() == null || javaClass.getModule().isNamed()) {
+            return false;
+        }
+        byte[] raw;
+        try {
+            raw = (byte[]) GET_RAW_ANNOTATIONS.invoke(javaClass);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return false;
+        }
+        int declared = raw == null || raw.length < 2 ? 0 : ((raw[0] & 0xFF) << 8) | (raw[1] & 0xFF);
+        return declared > annotations.length;
     }
 
     private static int addEncodedElement(UnsafeArrayTypeWriter buf, byte[] encoding) {

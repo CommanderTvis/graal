@@ -79,6 +79,7 @@ import com.oracle.svm.core.SubstrateOptions.OptimizationLevel;
 import com.oracle.svm.core.annotate.Delete;
 import com.oracle.svm.core.annotate.InjectAccessors;
 import com.oracle.svm.core.annotate.TargetClass;
+import com.oracle.svm.core.c.libc.TemporaryBuildDirectoryProvider;
 import com.oracle.svm.core.code.FactoryMethodMarker;
 import com.oracle.svm.core.encoder.SymbolEncoder;
 import com.oracle.svm.core.graal.meta.SubstrateForeignCallLinkage;
@@ -1468,6 +1469,15 @@ public class SVMHost extends HostVM {
     @Override
     public boolean isClosedTypeWorld() {
         return isClosedTypeWorld;
+    }
+
+    /** The temporary directory of the build, which is deleted when the build ends. */
+    @Override
+    public Path getEncodedGraphStoreDirectory() {
+        if (ImageSingletons.contains(TemporaryBuildDirectoryProvider.class)) {
+            return ImageSingletons.lookup(TemporaryBuildDirectoryProvider.class).getTemporaryBuildDirectory();
+        }
+        return null;
     }
 
     @Override

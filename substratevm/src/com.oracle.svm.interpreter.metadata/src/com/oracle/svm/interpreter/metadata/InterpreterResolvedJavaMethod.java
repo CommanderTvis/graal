@@ -45,6 +45,7 @@ import static com.oracle.svm.interpreter.metadata.CremaMethodAccess.toJVMCI;
 import static com.oracle.svm.shared.Uninterruptible.CALLED_FROM_UNINTERRUPTIBLE_CODE;
 
 import java.lang.annotation.Annotation;
+import java.lang.invoke.VarHandle;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Modifier;
 import java.util.HashSet;
@@ -167,8 +168,10 @@ public class InterpreterResolvedJavaMethod extends InterpreterAnnotated implemen
     // These are the bytecodes executed by the interpreter e.g. can be patched with BREAKPOINT.
     private byte[] interpretedCode;
     private final Symbol<Name> name;
-    private final int maxLocals;
-    private final int maxStackSize;
+    private int maxLocals;
+    private int maxStackSize;
+    /** The constant pool of a body that was read from a class file at run time, otherwise null. */
+    private InterpreterConstantPool loadedConstantPool;
     /**
      * Contains standard modifiers in the low 16 bits, and non-standard flags in the upper 16 bits.
      *
@@ -256,6 +259,12 @@ public class InterpreterResolvedJavaMethod extends InterpreterAnnotated implemen
 
     // The runtime compiler distinguishes preservation from ordinary interpreter-body retention.
     private boolean runtimeCompilationBytecodesPreserved;
+
+    /**
+     * Whether the image changes this method, for example by a substitution, so that the body of the
+     * class file is not what the image runs for it.
+     */
+    private boolean changedByImage;
 
     private final SignaturePolymorphicIntrinsic intrinsic;
 
@@ -501,6 +510,25 @@ public class InterpreterResolvedJavaMethod extends InterpreterAnnotated implemen
             newModifiers |= ACC_SCOPED;
         }
         return newModifiers;
+    }
+
+    /** Records that the image changes this method, see {@link #allowsBodyFromClassFile()}. */
+    @Platforms(Platform.HOSTED_ONLY.class)
+    public final void markChangedByImage() {
+        changedByImage = true;
+    }
+
+    /**
+     * Whether this method may run the body of the class file of its declaring class when the image
+     * has no code for it: the class allows it and the image does not change the method.
+     */
+    public final boolean allowsBodyFromClassFile() {
+        return !changedByImage && declaringClass.allowsBodiesFromClassFile();
+    }
+
+    /** Whether the image changes this method, for example by a substitution. */
+    public final boolean isChangedByImage() {
+        return changedByImage;
     }
 
     public final boolean isCallerSensitive() {
@@ -799,7 +827,33 @@ public class InterpreterResolvedJavaMethod extends InterpreterAnnotated implemen
 
     @Override
     public final InterpreterConstantPool getConstantPool() {
-        return declaringClass.getConstantPool();
+        InterpreterConstantPool loaded = loadedConstantPool;
+        return loaded != null ? loaded : declaringClass.getConstantPool();
+    }
+
+    /**
+     * Whether this image-built method runs a body that was read from its class file at run time.
+     * Such a body has the same life cycle as the body of a run-time loaded method: it is profiled,
+     * compiled just in time and deoptimized to the interpreter.
+     */
+    public final boolean hasLoadedBody() {
+        return loadedConstantPool != null;
+    }
+
+    /**
+     * Gives an image-built method the body that its class file contains. The indexes in the code
+     * refer to the constant pool of the same file. The caller prevents concurrent publications.
+     */
+    public final void publishLoadedBody(InterpreterConstantPool pool, int newMaxLocals, int newMaxStackSize, byte[] code, ExceptionHandler[] handlers, LineNumberTable lines) {
+        VMError.guarantee(interpretedCode == null);
+        loadedConstantPool = pool;
+        maxLocals = newMaxLocals;
+        maxStackSize = newMaxStackSize;
+        exceptionHandlers = handlers;
+        lineNumberTable = lines;
+        /* Whoever sees the code sees the rest of the body. */
+        VarHandle.fullFence();
+        interpretedCode = code;
     }
 
     @Override

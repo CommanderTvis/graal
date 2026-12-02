@@ -25,6 +25,7 @@
 package com.oracle.graal.pointsto.heap;
 
 import com.oracle.graal.pointsto.heap.value.ValueSupplier;
+import com.oracle.graal.pointsto.util.AnalysisError;
 import com.oracle.graal.pointsto.meta.AnalysisField;
 import com.oracle.graal.pointsto.meta.AnalysisMetaAccess;
 import com.oracle.graal.pointsto.meta.AnalysisUniverse;
@@ -44,6 +45,46 @@ public class HostedValuesProvider {
 
     public ValueSupplier<JavaConstant> readFieldValue(AnalysisField field, JavaConstant receiver) {
         return ValueSupplier.eagerValue(doReadValue(field, receiver));
+    }
+
+    /**
+     * Marks an instance field value of an image heap object that is not available yet. It is
+     * stored in place of a {@link ValueSupplier} that would hold the field and the receiver, which
+     * the image heap can supply again when the value is needed, see
+     * {@link #readInstanceFieldValue} and {@link #bindUnavailableFieldValue}.
+     */
+    public static final ValueSupplier<JavaConstant> UNAVAILABLE_FIELD_VALUE = new ValueSupplier<>() {
+        @Override
+        public boolean isAvailable() {
+            throw AnalysisError.shouldNotReachHere("The value of the field must be bound to its receiver first.");
+        }
+
+        @Override
+        public JavaConstant get() {
+            throw AnalysisError.shouldNotReachHere("The value of the field must be bound to its receiver first.");
+        }
+
+        @Override
+        public String toString() {
+            return "unavailable field value";
+        }
+    };
+
+    /**
+     * Like {@link #readFieldValue}, for an instance field of an image heap object, but may return
+     * {@link #UNAVAILABLE_FIELD_VALUE} instead of a lazy value. The caller then passes the field
+     * and the receiver to {@link #bindUnavailableFieldValue} when it needs the value.
+     */
+    public ValueSupplier<JavaConstant> readInstanceFieldValue(AnalysisField field, JavaConstant receiver) {
+        return readFieldValue(field, receiver);
+    }
+
+    /**
+     * Returns the lazy value that {@link #readFieldValue} would have returned for a field value
+     * that {@link #readInstanceFieldValue} returned as {@link #UNAVAILABLE_FIELD_VALUE}.
+     */
+    public ValueSupplier<JavaConstant> bindUnavailableFieldValue(AnalysisField field, JavaConstant receiver) {
+        throw AnalysisError.shouldNotReachHere("This provider does not return " + UNAVAILABLE_FIELD_VALUE);
     }
 
     public JavaConstant readFieldValueWithReplacement(AnalysisField field, JavaConstant receiver) {

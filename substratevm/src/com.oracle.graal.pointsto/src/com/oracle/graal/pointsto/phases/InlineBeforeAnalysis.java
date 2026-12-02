@@ -31,6 +31,7 @@ import com.oracle.svm.shared.util.ClassUtil;
 
 import jdk.graal.compiler.debug.DebugContext;
 import jdk.graal.compiler.debug.DebugOptions;
+import jdk.graal.compiler.nodes.EncodedGraph;
 import jdk.graal.compiler.nodes.StructuredGraph;
 import jdk.graal.compiler.options.Option;
 import jdk.graal.compiler.options.OptionKey;
@@ -67,10 +68,12 @@ public class InlineBeforeAnalysis {
         DebugContext.Description description = new DebugContext.Description(method, ClassUtil.getUnqualifiedName(method.getClass()) + ":" + method.getId());
         DebugContext debug = new DebugContext.Builder(options, new GraalDebugHandlersFactory(bb.getSnippetReflectionProvider())).description(description).build();
 
+        /* Looked up once: the graph is not necessarily in the Java heap. */
+        EncodedGraph encodedGraph = analysisParsedGraph.getEncodedGraph();
         StructuredGraph result = new StructuredGraph.Builder(options, debug, bb.getHostVM().allowAssumptions(method))
                         .method(method)
-                        .trackNodeSourcePosition(analysisParsedGraph.getEncodedGraph().trackNodeSourcePosition())
-                        .recordInlinedMethods(analysisParsedGraph.getEncodedGraph().isRecordingInlinedMethods())
+                        .trackNodeSourcePosition(encodedGraph.trackNodeSourcePosition())
+                        .recordInlinedMethods(encodedGraph.isRecordingInlinedMethods())
                         .build();
 
         try (DebugContext.Scope s = debug.scope("InlineBeforeAnalysis", result)) {

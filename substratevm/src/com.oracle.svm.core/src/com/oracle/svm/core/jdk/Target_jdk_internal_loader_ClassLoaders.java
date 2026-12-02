@@ -34,4 +34,13 @@ final class Target_jdk_internal_loader_ClassLoaders {
 
     @Alias
     public static native ClassLoader platformClassLoader();
+
+    @Alias
+    public static native ClassLoader appClassLoader();
+}
+
+@TargetClass(value = jdk.internal.loader.ClassLoaders.class, innerClass = "AppClassLoader")
+final class Target_jdk_internal_loader_ClassLoaders_AppClassLoader {
+    @Alias
+    native void appendToClassPathForInstrumentation(String path);
 }

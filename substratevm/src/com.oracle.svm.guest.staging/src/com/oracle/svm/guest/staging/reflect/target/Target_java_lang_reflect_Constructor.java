@@ -95,6 +95,16 @@ public final class Target_java_lang_reflect_Constructor {
 
         assert constructorAccessor == null : "acquireConstructorAccessor() method must not be called if instance is in image heap.";
         if (constructorAccessorFromMetadata == null || !dynamicAccessMetadata.satisfied()) {
+            if (constructorAccessorFromMetadata == null && GuestStagingDependencyBridge.singleton().isRuntimeClassLoadingSupported()) {
+                /* Registered for queries only: the interpreter can invoke it, as a JVM would. */
+                Object interpreted = GuestStagingDependencyBridge.singleton().getInterpretedAccessor(SubstrateUtil.cast(this, Executable.class));
+                if (interpreted != null) {
+                    /* The root keeps it for the copies that reflection hands out later. */
+                    ReflectionHelper.getHolder(this).constructorAccessorFromMetadata = (Target_jdk_internal_reflect_ConstructorAccessor) interpreted;
+                    constructorAccessorFromMetadata = (Target_jdk_internal_reflect_ConstructorAccessor) interpreted;
+                    return constructorAccessorFromMetadata;
+                }
+            }
             throw GuestStagingDependencyBridge.singleton().reportInvokedExecutable(SubstrateUtil.cast(this, Executable.class));
         }
         return constructorAccessorFromMetadata;

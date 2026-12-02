@@ -1,0 +1,1704 @@
+{
+  "reflection": [
+    {
+      "type": "com.intellij.codeInsight.completion.DefaultCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.JavaCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.JavaProximityStatistician",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.XmlCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.CommandCompletionCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.DirectIntentionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.InsertLiveTemplateCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.PsiElementCommentByBlockCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.PsiElementCommentByLineCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.GenerateGetterSetterHandleCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaChangeSignatureCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaCopyCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaCopyFQNCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaCreateFromUsagesCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaDeleteCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractConstantCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractFieldCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractLocalVariableCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractMethodCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractParameterCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaFormatCodeCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGenerateCommandCompletion",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGenerateConstructorCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGoToDeclarationCommandCompletionProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGoToImplementationCommandCompletionProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGoToSuperMethodCommandCompletionProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaInlineMethodCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaInlineVariableCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaMoveCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaOptimizeImportCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaParameterInfoCompletionCommand",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaQuickDocumentationCompletionCommand",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaRenameActionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaSafeDeleteCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaShowUsagesActionCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaSurroundWithCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaTypeHierarchyCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaTypeInfoCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.JavaReferenceImporter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.analysis.JavaHighlightErrorFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.editorActions.TypedHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.highlighting.HtmlClosingTagErrorFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.highlighting.InjectedHtmlErrorFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.hint.actions.ShowSiblingsAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.hint.actions.ShowTypeDefinitionAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.inline.completion.InlineCompletionTypedHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.lookup.impl.LookupTypedHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.template.emmet.EmmetPreviewTypedHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.codeInsight.template.impl.LiveTemplateCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.compiler.JavaCompilerConfiguration",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.diagnostic.ReporterIdForEAAutoReporters",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.diff.actions.CompareClipboardWithSelectionAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.AboutPopupDescriptionProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.OsDataLoggerAboutPopupDescriptionProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.AboutAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.OpenInRightSplitAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.QuickChangeSchemesAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.RecentLocationsAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.ShowRecentFilesAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.ShowRecentlyEditedFilesAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.SwitchIdeScaleAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.SwitcherIterateThroughItemsAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.SwitcherToggleOnlyEditedFilesAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.ToolWindowsGroup",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.actions.ViewSourceAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.ide.browsers.actions.OpenInBrowserBaseGroupAction$OpenInBrowserGroupAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.internal.performance.LatenciometerListener",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.java.refactoring.suggested.JavaSuggestedRefactoringSupport",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.lang.xml.XmlSyntaxDefinitionExtension",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.markdown.figmaAdvertiser.FigmaLinkDocumentListener",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$DecreaseEditorFontSize",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$DecreaseEditorFontSizeGlobal",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$IncreaseEditorFontSize",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$IncreaseEditorFontSizeGlobal",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ResetFontSizeGlobalAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.SetEditorBidiTextDirectionAction$ContentBased",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.SetEditorBidiTextDirectionAction$Ltr",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.SetEditorBidiTextDirectionAction$Rtl",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowGutterIconsAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowImportPopupsAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowIndentLinesAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowLineNumbersAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowWhitespacesAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleUseSoftWrapsMenuAction",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.editor.impl.EditorRawTypedHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.openapi.vcs.CommitCompletionPreselectionBehaviourProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.platform.debugger.impl.frontend.FrontendXDebugManagerProxy",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.platform.lsp.impl.features.formatter.LspTypedActionHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.platform.structureView.backend.completion.commands.ViewStructureCompletionCommandProvider",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.psi.impl.search.JavaFilesSearchScopeProviderImpl",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.psi.impl.source.resolve.reference.impl.providers.FileReferenceCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.psi.impl.source.tree.JavaTreeCopyHandler",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.psi.xml.XmlElementTypeConverterExtension",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.util.textCompletion.TextCompletionCharFilter",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.xdebugger.impl.proxy.MonolithXDebugManagerProxy",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.xml.breadcrumbs.ToggleBreadcrumbsAction$ShowHide",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.intellij.xml.syntax.XmlSyntaxBundle",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.siyeh.ig.packaging.PackageWithTooFewClassesInspection",
+      "fields": [
+        {
+          "name": "limit"
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.ui.mac.screenmenu.Menu",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "menuNeedsUpdate",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com/apple/eawt/event/GestureHandler",
+      "jniAccessible": true
+    },
+    {
+      "type": "com.intellij.openapi.updateSettings.impl.pluginsAdvertisement.AdvertiserInfoUpdateService",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "com.intellij.openapi.project.Project",
+            "kotlinx.coroutines.CoroutineScope"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.util.indexing.diagnostic.ChangedFilesPushedEvent",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.String",
+            "com.intellij.util.indexing.diagnostic.dto.JsonDateTime",
+            "com.intellij.util.indexing.diagnostic.dto.JsonDuration",
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.find.impl.FindSettingsBase",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        },
+        {
+          "name": "setCaseSensitive",
+          "parameterTypes": [
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.concurrency.IdeaForkJoinWorkerThreadFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.ide.RecentProjectManagerState",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.ide.RecentProjectMetaInfo",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.ide.ui.UISettingsState",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.foreign.MemoryLayout",
+      "methods": [
+        {
+          "name": "byteSize",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "javax.swing.JComponent",
+      "methods": [
+        {
+          "name": "safelyGetGraphics",
+          "parameterTypes": [
+            "java.awt.Component"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.openapi.wm.impl.FrameInfo",
+      "methods": [
+        {
+          "name": "setBounds",
+          "parameterTypes": [
+            "java.awt.Rectangle"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.patterns.PsiElementPattern",
+      "methods": [
+        {
+          "name": "withName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.intellij.application.options.CodeStyle"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.AllClassesGetter"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.AsyncCompletion"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.AsyncCompletion$startThread$future$1"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.CompletionContributor$ProviderWithPattern"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.CompletionThreadingKt"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.DefaultCharFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.JavaCharFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.JavaCompletionUtil"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.JavaProximityStatistician"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.LimitedAccessibleClassPreprocessor"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.XmlCharFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.CommandCompletionCharFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.CommandCompletionProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.DirectIntentionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.InsertLiveTemplateCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.PsiElementCommentByBlockCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.command.commands.PsiElementCommentByLineCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.GenerateGetterSetterHandleCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaChangeSignatureCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaCopyCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaCopyFQNCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaCreateFromUsagesCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaDeleteCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractConstantCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractFieldCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractLocalVariableCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractMethodCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaExtractParameterCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaFormatCodeCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGenerateCommandCompletion"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGenerateConstructorCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGoToDeclarationCommandCompletionProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGoToImplementationCommandCompletionProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaGoToSuperMethodCommandCompletionProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaInlineMethodCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaInlineVariableCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaMoveCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaOptimizeImportCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaParameterInfoCompletionCommand"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaQuickDocumentationCompletionCommand"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaRenameActionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaSafeDeleteCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaShowUsagesActionCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaSurroundWithCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaTypeHierarchyCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.completion.commands.impl.JavaTypeInfoCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.HighlightVisitorRunner"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.IdentifierHighlightingAccessorImpl"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.IdentifierHighlightingComputer"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.InspectionRunner"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.InspectionRunner$InspectionProblemHolder"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.InspectionVisitorOptimizer"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.JavaReferenceImporter"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.LocalInspectionsPass"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.analysis.HighlightFixUtil"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.impl.analysis.JavaHighlightErrorFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.problems.FileStateUpdater"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.problems.FileStateUpdater$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.problems.MemberUsageCollector$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.problems.ProblemCollector$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.problems.ScopedMember$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.daemon.problems.pass.ProjectProblemCodeVisionProviderKt"
+    },
+    {
+      "type": "com.intellij.codeInsight.editorActions.TypedCharImpl"
+    },
+    {
+      "type": "com.intellij.codeInsight.editorActions.TypedHandler"
+    },
+    {
+      "type": "com.intellij.codeInsight.highlighting.HtmlClosingTagErrorFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.highlighting.InjectedHtmlErrorFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.hint.actions.ShowSiblingsAction"
+    },
+    {
+      "type": "com.intellij.codeInsight.hint.actions.ShowTypeDefinitionAction"
+    },
+    {
+      "type": "com.intellij.codeInsight.hints.codeVision.CodeVisionPass"
+    },
+    {
+      "type": "com.intellij.codeInsight.hints.codeVision.CodeVisionPass$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.inline.completion.InlineCompletionTypedHandler"
+    },
+    {
+      "type": "com.intellij.codeInsight.inline.completion.logs.TypingSpeedTracker"
+    },
+    {
+      "type": "com.intellij.codeInsight.inline.completion.logs.TypingSpeedTracker$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.inline.completion.logs.TypingSpeedTracker$KeyListener"
+    },
+    {
+      "type": "com.intellij.codeInsight.intention.impl.FieldFromParameterUtils"
+    },
+    {
+      "type": "com.intellij.codeInsight.lookup.impl.LookupTypedHandler"
+    },
+    {
+      "type": "com.intellij.codeInsight.navigation.actions.GotoDeclarationOrUsageHandler2"
+    },
+    {
+      "type": "com.intellij.codeInsight.navigation.actions.GotoDeclarationOrUsageHandler2$Companion"
+    },
+    {
+      "type": "com.intellij.codeInsight.navigation.impl.CommonKt"
+    },
+    {
+      "type": "com.intellij.codeInsight.navigation.impl.GtduKt"
+    },
+    {
+      "type": "com.intellij.codeInsight.navigation.impl.GtduKt$gotoDeclarationOrUsages$1"
+    },
+    {
+      "type": "com.intellij.codeInsight.template.emmet.EmmetPreviewTypedHandler"
+    },
+    {
+      "type": "com.intellij.codeInsight.template.impl.LiveTemplateCharFilter"
+    },
+    {
+      "type": "com.intellij.codeInsight.template.impl.LiveTemplateCompletionContributor$1"
+    },
+    {
+      "type": "com.intellij.codeInspection.GlobalInspectionTool"
+    },
+    {
+      "type": "com.intellij.codeInspection.GlobalSimpleInspectionTool"
+    },
+    {
+      "type": "com.intellij.codeInspection.InspectionEngine"
+    },
+    {
+      "type": "com.intellij.codeInspection.ex.QuickFixWrapper"
+    },
+    {
+      "type": "com.intellij.codeInspection.ex.QuickFixWrapper$ModCommandQuickFixAction"
+    },
+    {
+      "type": "com.intellij.codeInspection.incorrectFormatting.FormattingChangesKt"
+    },
+    {
+      "type": "com.intellij.compiler.JavaCompilerConfiguration"
+    },
+    {
+      "type": "com.intellij.concurrency.JobLauncherImpl$VoidForkJoinTask$1"
+    },
+    {
+      "type": "com.intellij.concurrency.ThreadContext"
+    },
+    {
+      "type": "com.intellij.configurationStore.ComponentStoreImpl$doCreateStateGetter$1"
+    },
+    {
+      "type": "com.intellij.configurationStore.ComponentStoreImpl$doInitComponent$2"
+    },
+    {
+      "type": "com.intellij.configurationStore.ComponentStoreImpl$doInitComponent$3"
+    },
+    {
+      "type": "com.intellij.configurationStore.ComponentStoreImpl$initComponent$nonCancelableInvocator$2"
+    },
+    {
+      "type": "com.intellij.configurationStore.ComponentStoreWithExtraComponents$saveSettingsAndCommitComponents$2$1"
+    },
+    {
+      "type": "com.intellij.configurationStore.StateStorageBaseKt"
+    },
+    {
+      "type": "com.intellij.configurationStore.XmlSerializer"
+    },
+    {
+      "type": "com.intellij.configurationStore.schemeManager.SchemeManagerImpl$saveImpl$2"
+    },
+    {
+      "type": "com.intellij.debugger.actions.ViewAsGroup"
+    },
+    {
+      "type": "com.intellij.diagnostic.DialogAppender"
+    },
+    {
+      "type": "com.intellij.diagnostic.DialogAppender$queueEvent$1"
+    },
+    {
+      "type": "com.intellij.diagnostic.PerformanceWatcherImpl$samplePerformance$latencyMs$1"
+    },
+    {
+      "type": "com.intellij.diff.actions.CompareClipboardWithSelectionAction"
+    },
+    {
+      "type": "com.intellij.formatting.engine.ApplyChangesState"
+    },
+    {
+      "type": "com.intellij.formatting.engine.FormatProcessorUtils"
+    },
+    {
+      "type": "com.intellij.formatting.engine.StateProcessor"
+    },
+    {
+      "type": "com.intellij.formatting.visualLayer.VisualFormattingLayerHighlightingPass"
+    },
+    {
+      "type": "com.intellij.ide.AboutPopupDescriptionProvider"
+    },
+    {
+      "type": "com.intellij.ide.IdeEventQueueKt"
+    },
+    {
+      "type": "com.intellij.ide.IdeKeyboardFocusManager"
+    },
+    {
+      "type": "com.intellij.ide.RecentProjectsManagerBaseKt"
+    },
+    {
+      "type": "com.intellij.ide.actions.AboutAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.AboutDialog"
+    },
+    {
+      "type": "com.intellij.ide.actions.EditSourceAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.OpenInRightSplitAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.QuickChangeSchemesAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.RecentLocationsAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.ShowRecentFilesAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.ShowRecentlyEditedFilesAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.SwitchIdeScaleAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.SwitcherIterateThroughItemsAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.SwitcherToggleOnlyEditedFilesAction"
+    },
+    {
+      "type": "com.intellij.ide.actions.ToolWindowsGroup"
+    },
+    {
+      "type": "com.intellij.ide.actions.ViewSourceAction"
+    },
+    {
+      "type": "com.intellij.ide.browsers.actions.OpenInBrowserBaseGroupAction$OpenInBrowserGroupAction"
+    },
+    {
+      "type": "com.intellij.ide.dnd.Highlighters$AbstractComponentHighlighter"
+    },
+    {
+      "type": "com.intellij.ide.dnd.Highlighters$BottomHighlighter"
+    },
+    {
+      "type": "com.intellij.ide.dnd.Highlighters$FilledRectangleHighlighter"
+    },
+    {
+      "type": "com.intellij.ide.dnd.Highlighters$HorizontalLinesHighlighter"
+    },
+    {
+      "type": "com.intellij.ide.dnd.Highlighters$RectangleHighlighter"
+    },
+    {
+      "type": "com.intellij.ide.dnd.Highlighters$VerticalLinesHighlighter"
+    },
+    {
+      "type": "com.intellij.ide.plugins.PluginUtilImpl"
+    },
+    {
+      "type": "com.intellij.ide.projectView.impl.ProjectViewSharedSettings"
+    },
+    {
+      "type": "com.intellij.ide.projectView.impl.ProjectViewSharedSettings$Companion"
+    },
+    {
+      "type": "com.intellij.idea.Main"
+    },
+    {
+      "type": "com.intellij.idea.Main$startApp$2$1$1"
+    },
+    {
+      "type": "com.intellij.internal.performance.LatenciometerListener"
+    },
+    {
+      "type": "com.intellij.java.codeserver.core.JpmsModuleAccessInfo"
+    },
+    {
+      "type": "com.intellij.java.codeserver.highlighting.JavaErrorVisitor"
+    },
+    {
+      "type": "com.intellij.java.refactoring.suggested.JavaSuggestedRefactoringSupport"
+    },
+    {
+      "type": "com.intellij.lang.Language$1"
+    },
+    {
+      "type": "com.intellij.lang.impl.modcommand.ModCommandActionWrapper"
+    },
+    {
+      "type": "com.intellij.lang.java.JavaLanguage"
+    },
+    {
+      "type": "com.intellij.lang.xml.XmlSyntaxDefinitionExtension"
+    },
+    {
+      "type": "com.intellij.markdown.figmaAdvertiser.FigmaLinkDocumentListener"
+    },
+    {
+      "type": "com.intellij.model.psi.impl.Declarations"
+    },
+    {
+      "type": "com.intellij.model.psi.impl.TargetsKt"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.ex.ActionUtil"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionGroupStub"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionManagerImpl$MyTimer$2$1$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionManagerRegistrationKt"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionManagerXmlSupportKt"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionUpdater$callAction$2$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionUpdater$getGroupChildren$children$1$1$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.ActionUpdater$updateAction$result$1$1$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.Utils$runUpdateSessionForInputEvent$1$1$result$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.Utils$runUpdateSessionForInputEvent$1$1$result$1$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.Utils$runUpdateSessionForInputEvent$1$1$result$1$1$1"
+    },
+    {
+      "type": "com.intellij.openapi.actionSystem.impl.UtilsKt"
+    },
+    {
+      "type": "com.intellij.openapi.application.CoroutinesKt"
+    },
+    {
+      "type": "com.intellij.openapi.application.EditorLockFreeTyping"
+    },
+    {
+      "type": "com.intellij.openapi.application.RunnableToLambda"
+    },
+    {
+      "type": "com.intellij.openapi.application.ThrowableComputableToLambda"
+    },
+    {
+      "type": "com.intellij.openapi.application.ThrowableRunnableToLambda"
+    },
+    {
+      "type": "com.intellij.openapi.application.TransactionGuardImpl"
+    },
+    {
+      "type": "com.intellij.openapi.application.TransactionGuardImpl$1"
+    },
+    {
+      "type": "com.intellij.openapi.application.TransactionGuardImpl$2"
+    },
+    {
+      "type": "com.intellij.openapi.application.WriteAction"
+    },
+    {
+      "type": "com.intellij.openapi.application.WriteIntentReadAction"
+    },
+    {
+      "type": "com.intellij.openapi.application.impl.ApplicationImpl$7"
+    },
+    {
+      "type": "com.intellij.openapi.application.impl.InternalThreading"
+    },
+    {
+      "type": "com.intellij.openapi.application.impl.InternalThreading$TransferredWriteActionEvent"
+    },
+    {
+      "type": "com.intellij.openapi.application.impl.InternalThreading$TransferredWriteActionEvent$Companion"
+    },
+    {
+      "type": "com.intellij.openapi.application.impl.NonBlockingFlushQueue"
+    },
+    {
+      "type": "com.intellij.openapi.application.rw.CancellableReadActionKt"
+    },
+    {
+      "type": "com.intellij.openapi.editor.EditorModificationUtil"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actionSystem.DefaultTypedHandler"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$DecreaseEditorFontSize"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$DecreaseEditorFontSizeGlobal"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$IncreaseEditorFontSize"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ChangeEditorFontSizeAction$IncreaseEditorFontSizeGlobal"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ResetFontSizeGlobalAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.SetEditorBidiTextDirectionAction$ContentBased"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.SetEditorBidiTextDirectionAction$Ltr"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.SetEditorBidiTextDirectionAction$Rtl"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowGutterIconsAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowImportPopupsAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowIndentLinesAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowLineNumbersAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleShowWhitespacesAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.actions.ToggleUseSoftWrapsMenuAction"
+    },
+    {
+      "type": "com.intellij.openapi.editor.impl.CaretModelImpl"
+    },
+    {
+      "type": "com.intellij.openapi.editor.impl.EditorImpl$7"
+    },
+    {
+      "type": "com.intellij.openapi.editor.impl.EditorRawTypedHandler"
+    },
+    {
+      "type": "com.intellij.openapi.editor.impl.event.EditorEventMulticasterImpl$1"
+    },
+    {
+      "type": "com.intellij.openapi.extensions.impl.ExtensionPointImpl$iterator$2"
+    },
+    {
+      "type": "com.intellij.openapi.extensions.impl.ExtensionPointImplKt"
+    },
+    {
+      "type": "com.intellij.openapi.extensions.impl.ExtensionProcessingHelper"
+    },
+    {
+      "type": "com.intellij.openapi.extensions.impl.InterfaceExtensionImplementationClassResolver"
+    },
+    {
+      "type": "com.intellij.openapi.fileTypes.PlainTextLanguage"
+    },
+    {
+      "type": "com.intellij.openapi.keymap.impl.IdeKeyEventDispatcherKt"
+    },
+    {
+      "type": "com.intellij.openapi.keymap.impl.IdeKeyEventDispatcherKt$doUpdateActionsInner$1"
+    },
+    {
+      "type": "com.intellij.openapi.progress.Cancellation"
+    },
+    {
+      "type": "com.intellij.openapi.progress.ContextKt"
+    },
+    {
+      "type": "com.intellij.openapi.progress.CoroutinesKt"
+    },
+    {
+      "type": "com.intellij.openapi.progress.impl.CoreProgressManager$1"
+    },
+    {
+      "type": "com.intellij.openapi.progress.impl.ProgressRunner"
+    },
+    {
+      "type": "com.intellij.openapi.progress.impl.ProgressRunner$ProgressRunnable"
+    },
+    {
+      "type": "com.intellij.openapi.progress.util.ProgressIndicatorUtils"
+    },
+    {
+      "type": "com.intellij.openapi.project.InitialDumbTaskRequiredForSmartMode"
+    },
+    {
+      "type": "com.intellij.openapi.project.impl.IdeProjectFrameAllocatorKt$openProjectViewIfNeeded$2$1"
+    },
+    {
+      "type": "com.intellij.openapi.roots.impl.PushedFilePropertiesUpdaterImpl$MyDumbModeTask"
+    },
+    {
+      "type": "com.intellij.openapi.ui.DialogWrapper$SouthPanel"
+    },
+    {
+      "type": "com.intellij.openapi.util.Comparing"
+    },
+    {
+      "type": "com.intellij.openapi.util.DefaultJDOMExternalizer"
+    },
+    {
+      "type": "com.intellij.openapi.util.RecursionManager$1"
+    },
+    {
+      "type": "com.intellij.openapi.util.io.FileUtilKt"
+    },
+    {
+      "type": "com.intellij.openapi.vcs.CommitCompletionPreselectionBehaviourProvider"
+    },
+    {
+      "type": "com.intellij.openapi.vcs.VcsSharedProjectSettings"
+    },
+    {
+      "type": "com.intellij.openapi.vcs.VcsSharedProjectSettings$Companion"
+    },
+    {
+      "type": "com.intellij.openapi.vcs.changes.patch.tool.DiffPatchFileEditorProvider"
+    },
+    {
+      "type": "com.intellij.openapi.vcs.impl.VcsInitialization$runActivities$2"
+    },
+    {
+      "type": "com.intellij.openapi.vcs.impl.VcsInitialization$runActivities$2$1"
+    },
+    {
+      "type": "com.intellij.platform.debugger.impl.frontend.FrontendXDebugManagerProxy"
+    },
+    {
+      "type": "com.intellij.platform.diagnostic.telemetry.helpers.TraceKt"
+    },
+    {
+      "type": "com.intellij.platform.diagnostic.telemetry.impl.TracerKt"
+    },
+    {
+      "type": "com.intellij.platform.ide.bootstrap.StartupErrorReporter"
+    },
+    {
+      "type": "com.intellij.platform.ide.bootstrap.StartupErrorReporter$SafeActionTextPane"
+    },
+    {
+      "type": "com.intellij.platform.instanceContainer.instantiation.InstantiateKt"
+    },
+    {
+      "type": "com.intellij.platform.instanceContainer.internal.LazyInstanceHolder$initialize$1"
+    },
+    {
+      "type": "com.intellij.platform.instanceContainer.internal.LazyInstanceHolder$initialize$1$1"
+    },
+    {
+      "type": "com.intellij.platform.locking.impl.NestedLocksThreadingSupport"
+    },
+    {
+      "type": "com.intellij.platform.locking.impl.NestedLocksThreadingSupport$transferWriteActionAndBlock$2"
+    },
+    {
+      "type": "com.intellij.platform.lsp.impl.features.formatter.LspTypedActionHandler"
+    },
+    {
+      "type": "com.intellij.platform.structureView.backend.completion.commands.ViewStructureCompletionCommandProvider"
+    },
+    {
+      "type": "com.intellij.platform.syntax.i18n.JvmResourceBundleKt"
+    },
+    {
+      "type": "com.intellij.platform.syntax.i18n.ResourceBundleKt"
+    },
+    {
+      "type": "com.intellij.platform.syntax.psi.ElementTypeConverters"
+    },
+    {
+      "type": "com.intellij.platform.syntax.psi.ParsingDiagnostics"
+    },
+    {
+      "type": "com.intellij.platform.workspace.storage.impl.serialization.CacheMetadata",
+      "unsafeAllocated": true
+    },
+    {
+      "type": "com.intellij.platform.workspace.storage.impl.serialization.CacheMetadata$Id",
+      "unsafeAllocated": true
+    },
+    {
+      "type": "com.intellij.psi.formatter.DocumentBasedFormattingModel"
+    },
+    {
+      "type": "com.intellij.psi.impl.DebugUtil"
+    },
+    {
+      "type": "com.intellij.psi.impl.search.AllClassesSearchExecutor"
+    },
+    {
+      "type": "com.intellij.psi.impl.search.JavaFilesSearchScopeProviderImpl"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.codeStyle.CodeFormatterFacade"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.codeStyle.CoreCodeStyleUtil"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.resolve.reference.impl.providers.FileReferenceCharFilter"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.tree.ChangeUtil"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.tree.JavaTreeCopyHandler"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.tree.PsiErrorElementImpl"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.tree.SharedImplUtil"
+    },
+    {
+      "type": "com.intellij.psi.impl.source.tree.mvcc.InternalPsiVersioning"
+    },
+    {
+      "type": "com.intellij.psi.search.searches.ReferencesSearch"
+    },
+    {
+      "type": "com.intellij.psi.search.searches.SmartExtensionPoint"
+    },
+    {
+      "type": "com.intellij.psi.stubs.StubTreeBuilder"
+    },
+    {
+      "type": "com.intellij.psi.stubs.StubUpdatingIndex$2"
+    },
+    {
+      "type": "com.intellij.psi.stubs.StubUpdatingIndexStorage"
+    },
+    {
+      "type": "com.intellij.psi.util.proximity.PsiProximityComparator"
+    },
+    {
+      "type": "com.intellij.psi.xml.XmlElementTypeConverterExtension"
+    },
+    {
+      "type": "com.intellij.psi.xml.XmlFileElementType"
+    },
+    {
+      "type": "com.intellij.refactoring.suggested.SuggestedRefactoringChangeListener$MyDocumentListener"
+    },
+    {
+      "type": "com.intellij.refactoring.suggested.SuggestedRefactoringSupport$Companion"
+    },
+    {
+      "type": "com.intellij.serialization.PropertyAccessor"
+    },
+    {
+      "type": "com.intellij.serialization.xml.KotlinAwareBeanBinding"
+    },
+    {
+      "type": "com.intellij.serviceContainer.ComponentManagerImplKt"
+    },
+    {
+      "type": "com.intellij.serviceContainer.ComponentManagerImplKt$doGetOrCreateInstanceBlocking$1"
+    },
+    {
+      "type": "com.intellij.serviceContainer.LightServiceInstanceSupport$LightServiceInstanceInitializer"
+    },
+    {
+      "type": "com.intellij.serviceContainer.ServiceDescriptorInstanceInitializer"
+    },
+    {
+      "type": "com.intellij.serviceContainer.ServiceInstanceInitializerKt"
+    },
+    {
+      "type": "com.intellij.ui.EditorNotificationsImpl$updateEditors$job$1"
+    },
+    {
+      "type": "com.intellij.util.AstLoadingFilter"
+    },
+    {
+      "type": "com.intellij.util.ExecutorsQuery"
+    },
+    {
+      "type": "com.intellij.util.IntelliJCoroutinesFacade"
+    },
+    {
+      "type": "com.intellij.util.concurrency.ChildContext$runInChildContext$1"
+    },
+    {
+      "type": "com.intellij.util.concurrency.ContextRunnable"
+    },
+    {
+      "type": "com.intellij.util.concurrency.Propagation"
+    },
+    {
+      "type": "com.intellij.util.concurrency.Propagation$runAsCoroutine$deferred$1"
+    },
+    {
+      "type": "com.intellij.util.containers.ContainerUtil"
+    },
+    {
+      "type": "com.intellij.util.indexing.UnindexedFilesIndexer"
+    },
+    {
+      "type": "com.intellij.util.indexing.contentQueue.IndexUpdateRunner$Indexer"
+    },
+    {
+      "type": "com.intellij.util.indexing.contentQueue.IndexUpdateRunner$doIndexFiles$1$1"
+    },
+    {
+      "type": "com.intellij.util.indexing.contentQueue.IndexUpdateRunner$processFileSetInParallel$2$1$1$1"
+    },
+    {
+      "type": "com.intellij.util.indexing.contentQueue.IndexUpdateRunner$processFileSetInParallel$2$1$1$1$invokeSuspend$$inlined$useWithScope$default$1"
+    },
+    {
+      "type": "com.intellij.util.indexing.diagnostic.ChangedFilesPushedDiagnostic"
+    },
+    {
+      "type": "com.intellij.util.indexing.diagnostic.IndexDiagnosticDumper$onDumbIndexingFinished$1"
+    },
+    {
+      "type": "com.intellij.util.indexing.diagnostic.IndexDiagnosticDumperUtils"
+    },
+    {
+      "type": "com.intellij.util.indexing.diagnostic.dto.JsonFileProviderIndexStatistics[]"
+    },
+    {
+      "type": "com.intellij.util.indexing.diagnostic.dto.JsonProjectDumbIndexingHistory$JsonStatsPerFileType$JsonBiggestFileTypeContributor[]"
+    },
+    {
+      "type": "com.intellij.util.indexing.impl.perFileVersion.PersistentSubIndexerRetriever"
+    },
+    {
+      "type": "com.intellij.util.messages.impl.LazyListenerKt"
+    },
+    {
+      "type": "com.intellij.util.messages.impl.MessagePublisher$publish$handlers$1"
+    },
+    {
+      "type": "com.intellij.util.textCompletion.TextCompletionCharFilter"
+    },
+    {
+      "type": "com.intellij.util.ui.GraphicsUtil"
+    },
+    {
+      "type": "com.intellij.util.xmlb.AccessorBindingWrapper"
+    },
+    {
+      "type": "com.intellij.util.xmlb.BeanBindingKt"
+    },
+    {
+      "type": "com.intellij.util.xmlb.MapBinding"
+    },
+    {
+      "type": "com.intellij.util.xmlb.MapBindingKt"
+    },
+    {
+      "type": "com.intellij.vcsUtil.VcsUtil"
+    },
+    {
+      "type": "com.intellij.xdebugger.impl.proxy.MonolithXDebugManagerProxy"
+    },
+    {
+      "type": "com.intellij.xdebugger.impl.ui.DebuggerUIUtil"
+    },
+    {
+      "type": "com.intellij.xml.breadcrumbs.ToggleBreadcrumbsAction$ShowHide"
+    },
+    {
+      "type": "com.intellij.xml.syntax.XmlParser"
+    },
+    {
+      "type": "com.intellij.xml.syntax.XmlParsing"
+    },
+    {
+      "type": "com.intellij.xml.syntax.XmlSyntaxBundle"
+    },
+    {
+      "type": "com.jetbrains.performancePlugin.CommandLogger"
+    },
+    {
+      "type": "com.jetbrains.performancePlugin.commands.SetupProjectSdkCommand"
+    },
+    {
+      "type": "java.lang.foreign.AddressLayout"
+    },
+    {
+      "type": "java.lang.foreign.ValueLayout"
+    },
+    {
+      "type": "kotlinx.coroutines.BlockingCoroutine"
+    },
+    {
+      "type": "kotlinx.coroutines.BuildersKt"
+    },
+    {
+      "type": "kotlinx.coroutines.BuildersKt__BuildersKt"
+    },
+    {
+      "type": "kotlinx.coroutines.BuildersKt__Builders_commonKt"
+    },
+    {
+      "type": "kotlinx.coroutines.CoroutineScopeKt"
+    },
+    {
+      "type": "kotlinx.coroutines.InvokeOnCompletion"
+    },
+    {
+      "type": "kotlinx.coroutines.UndispatchedCoroutine"
+    },
+    {
+      "type": "kotlinx.coroutines.internal.intellij.IntellijCoroutines"
+    },
+    {
+      "type": "kotlinx.coroutines.intrinsics.UndispatchedKt"
+    },
+    {
+      "type": "kotlinx.coroutines.scheduling.TaskImpl"
+    },
+    {
+      "type": "org.graalvm.nativeimage.MissingReflectionRegistrationError"
+    },
+    {
+      "type": "org.intellij.lang.regexp.intention.ExplainRegExpCommandCompletionProvider"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.editor.MarkdownStripTrailingSpacesFilterFactory"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.highlighting.MarkdownIndexPatternBuilder"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.lang.formatter.BlockQuotePostFormatProcessor"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.lang.formatter.TablePostFormatProcessor"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.lang.references.backtick.BacktickReferenceSearcher"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.lang.references.backtick.MarkdownReferenceUseScopeEnlarger"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.model.psi.headers.HeaderSymbolDeclarationProvider"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.model.psi.headers.html.HtmlAnchorSymbolDeclarationProvider"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.model.psi.labels.LinkLabelSymbolDeclarationProvider"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.ui.actions.MarkdownActionPromoter"
+    },
+    {
+      "type": "org.intellij.plugins.markdown.ui.preview.MarkdownEditorWithPreview"
+    },
+    {
+      "type": "org.jetbrains.concurrency.Promises"
+    },
+    {
+      "type": "org.jetbrains.concurrency.Promises__PromiseKt"
+    },
+    {
+      "type": "tools.jackson.databind.ObjectWriter$Prefetch"
+    },
+    {
+      "type": "tools.jackson.databind.deser.bean.PropertyBasedCreator"
+    },
+    {
+      "type": "tools.jackson.databind.introspect.AnnotatedClass"
+    },
+    {
+      "type": "tools.jackson.databind.introspect.AnnotatedConstructor"
+    },
+    {
+      "type": "tools.jackson.databind.introspect.BasicBeanDescription"
+    },
+    {
+      "type": "tools.jackson.databind.introspect.POJOPropertiesCollector"
+    },
+    {
+      "type": "tools.jackson.databind.introspect.PotentialCreator"
+    },
+    {
+      "type": "tools.jackson.databind.ser.BeanSerializer"
+    },
+    {
+      "type": "tools.jackson.databind.ser.BeanSerializerFactory"
+    },
+    {
+      "type": "tools.jackson.databind.ser.UnrolledBeanSerializer"
+    },
+    {
+      "type": "tools.jackson.databind.ser.jdk.IndexedListSerializer"
+    },
+    {
+      "type": "tools.jackson.databind.type.ArrayType"
+    },
+    {
+      "type": "tools.jackson.module.kotlin.KotlinValueInstantiator"
+    },
+    {
+      "type": {
+        "proxy": [
+          "com.intellij.ide.ProjectColorChangeListener"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "com.intellij.openapi.editor.actionSystem.LatencyListener"
+        ]
+      }
+    }
+  ],
+  "resources": [
+    {
+      "bundle": "localization//messages/BootstrapBundle"
+    },
+    {
+      "bundle": "messages.BootstrapBundle"
+    },
+    {
+      "glob": "expui/fileTypes/gitignore@2x.svg"
+    },
+    {
+      "glob": "expui/fileTypes/gitignore@2x_dark.svg"
+    },
+    {
+      "glob": "expui/fileTypes/gitignore_dark.svg"
+    },
+    {
+      "glob": "expui/fileTypes/gitignore_dark@2x.svg"
+    },
+    {
+      "glob": "expui/fileTypes/ideaModule_dark@2x.svg"
+    },
+    {
+      "glob": "expui/fileTypes/scratches_dark@2x.svg"
+    },
+    {
+      "glob": "expui/fileTypes/unknown@2x_dark.svg"
+    },
+    {
+      "glob": "expui/general/inspections/inspectionsPause@2x_dark.svg"
+    },
+    {
+      "glob": "expui/general/search@20x20@2x_dark.svg"
+    },
+    {
+      "glob": "expui/general/search@20x20_dark@2x.svg"
+    },
+    {
+      "glob": "expui/general/settings@20x20@2x_dark.svg"
+    },
+    {
+      "glob": "expui/general/settings@20x20_dark@2x.svg"
+    },
+    {
+      "glob": "expui/nodes/annotation@2x_dark.svg"
+    },
+    {
+      "glob": "expui/nodes/classAbstract@2x_dark.svg"
+    },
+    {
+      "glob": "expui/nodes/exception@2x_dark.svg"
+    },
+    {
+      "glob": "expui/nodes/finalMark@2x_dark.svg"
+    },
+    {
+      "glob": "expui/nodes/folder_dark@2x.svg"
+    },
+    {
+      "glob": "expui/nodes/interface@2x_dark.svg"
+    },
+    {
+      "glob": "expui/nodes/library_dark@2x.svg"
+    },
+    {
+      "glob": "expui/nodes/module_dark@2x.svg"
+    },
+    {
+      "glob": "expui/nodes/runnableMark@2x_dark.svg"
+    },
+    {
+      "glob": "expui/nodes/sourceRoot_dark@2x.svg"
+    },
+    {
+      "glob": "expui/nodes/template@2x_dark.svg"
+    },
+    {
+      "glob": "expui/status/error@2x_dark.svg"
+    },
+    {
+      "glob": "expui/toolwindows/project@2x.svg"
+    },
+    {
+      "glob": "images/questionSign@2x.png"
+    }
+  ],
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "jlong",
+        "parameterTypes": [
+          "jlong"
+        ]
+      },
+      {
+        "returnType": "void",
+        "parameterTypes": [
+          "jlong"
+        ]
+      }
+    ]
+  }
+}

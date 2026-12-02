@@ -24,6 +24,7 @@
  */
 package com.oracle.svm.hosted.ameta;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import org.graalvm.nativeimage.c.function.RelocatedPointer;
@@ -80,7 +81,50 @@ public class SVMHostedValueProvider extends HostedValuesProvider {
          * phase. Attempts to materialize the value before it becomes available will result in an
          * error.
          */
-        return ValueSupplier.lazyValue(() -> doReadValue(field, receiver), () -> fieldValueInterceptionSupport.isValueAvailable(field, receiver));
+        return new PendingFieldValue(field, receiver);
+    }
+
+    /**
+     * Unlike {@link #readFieldValue}, does not allocate a {@link PendingFieldValue} for a value
+     * that is not available. The image heap has millions of such field values, of which few are
+     * ever read.
+     */
+    @Override
+    public ValueSupplier<JavaConstant> readInstanceFieldValue(AnalysisField field, JavaConstant receiver) {
+        if (fieldValueInterceptionSupport.isValueAvailable(field, receiver)) {
+            return ValueSupplier.eagerValue(doReadValue(field, receiver));
+        }
+        return UNAVAILABLE_FIELD_VALUE;
+    }
+
+    @Override
+    public ValueSupplier<JavaConstant> bindUnavailableFieldValue(AnalysisField field, JavaConstant receiver) {
+        return new PendingFieldValue(field, receiver);
+    }
+
+    /**
+     * One object for what {@link ValueSupplier#lazyValue} needs three of. The image heap keeps one
+     * for each such field of each object.
+     */
+    private final class PendingFieldValue implements ValueSupplier<JavaConstant> {
+        private final AnalysisField field;
+        private final JavaConstant receiver;
+
+        private PendingFieldValue(AnalysisField field, JavaConstant receiver) {
+            this.field = field;
+            this.receiver = receiver;
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return fieldValueInterceptionSupport.isValueAvailable(field, receiver);
+        }
+
+        @Override
+        public JavaConstant get() {
+            AnalysisError.guarantee(isAvailable(), "Value is not yet available.");
+            return Objects.requireNonNull(doReadValue(field, receiver));
+        }
     }
 
     /** Returns the hosted field value with replacements applied. */

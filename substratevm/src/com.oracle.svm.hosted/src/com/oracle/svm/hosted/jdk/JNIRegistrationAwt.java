@@ -1978,5 +1978,3 @@ public class JNIRegistrationAwt implements InternalFeature {
         return paramTypes;
     }
 }
-
-

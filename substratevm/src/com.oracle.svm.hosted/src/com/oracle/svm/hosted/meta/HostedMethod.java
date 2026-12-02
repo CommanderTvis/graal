@@ -144,7 +144,6 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
     HostedMethod[] implementations;
 
     public final CompilationInfo compilationInfo;
-    private final LocalVariableTable localVariableTable;
 
     private final String name;
     private final String uniqueShortName;
@@ -166,15 +165,13 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
 
     public static final HostedMethod[] EMPTY_ARRAY = new HostedMethod[0];
 
-    static HostedMethod create(HostedUniverse universe, AnalysisMethod wrapped, HostedType holder, ResolvedSignature<HostedType> signature,
+    static HostedMethod create(AnalysisMethod wrapped, HostedType holder, ResolvedSignature<HostedType> signature,
                     ConstantPool constantPool, ExceptionHandler[] handlers) {
-        LocalVariableTable localVariableTable = createLocalVariableTable(universe, wrapped);
-
-        return create0(wrapped, holder, signature, constantPool, handlers, wrapped.getMethodVariantKey(), null, localVariableTable);
+        return create0(wrapped, holder, signature, constantPool, handlers, wrapped.getMethodVariantKey(), null);
     }
 
     private static HostedMethod create0(AnalysisMethod wrapped, HostedType holder, ResolvedSignature<HostedType> signature,
-                    ConstantPool constantPool, ExceptionHandler[] handlers, MethodVariantKey key, Map<MethodVariantKey, MethodVariant> methodVariantMap, LocalVariableTable localVariableTable) {
+                    ConstantPool constantPool, ExceptionHandler[] handlers, MethodVariantKey key, Map<MethodVariantKey, MethodVariant> methodVariantMap) {
         var generator = new HostedMethodNameFactory.NameGenerator() {
 
             @Override
@@ -202,7 +199,7 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
 
         HostedMethodNameFactory.MethodNameInfo names = HostedMethodNameFactory.singleton().createNames(generator, wrapped);
 
-        return new HostedMethod(wrapped, holder, signature, constantPool, handlers, names.name(), names.uniqueShortName(), localVariableTable, key, methodVariantMap);
+        return new HostedMethod(wrapped, holder, signature, constantPool, handlers, names.name(), names.uniqueShortName(), key, methodVariantMap);
     }
 
     private static LocalVariableTable createLocalVariableTable(HostedUniverse universe, AnalysisMethod wrapped) {
@@ -229,7 +226,7 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
     }
 
     private HostedMethod(AnalysisMethod wrapped, HostedType holder, ResolvedSignature<HostedType> signature, ConstantPool constantPool,
-                    ExceptionHandler[] handlers, String name, String uniqueShortName, LocalVariableTable localVariableTable, MethodVariantKey methodVariantKey,
+                    ExceptionHandler[] handlers, String name, String uniqueShortName, MethodVariantKey methodVariantKey,
                     Map<MethodVariantKey, MethodVariant> methodVariantsMap) {
         this.wrapped = wrapped;
         this.holder = holder;
@@ -237,7 +234,6 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
         this.constantPool = constantPool;
         this.handlers = handlers;
         this.compilationInfo = new CompilationInfo(this);
-        this.localVariableTable = localVariableTable;
         this.name = name;
         this.uniqueShortName = uniqueShortName;
         this.methodVariantKey = methodVariantKey;
@@ -624,7 +620,8 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
 
     @Override
     public LocalVariableTable getLocalVariableTable() {
-        return localVariableTable;
+        /* Created on request: few methods are ever asked for it, and it has an object for each variable. */
+        return createLocalVariableTable(holder.universe, wrapped);
     }
 
     @Override
@@ -692,7 +689,7 @@ public final class HostedMethod extends HostedElement implements SharedMethod, I
         }
 
         return (HostedMethod) methodVariantsMap.computeIfAbsent(key, (k) -> {
-            HostedMethod newMethodVariant = create0(wrapped, holder, signature, constantPool, handlers, k, methodVariantsMap, localVariableTable);
+            HostedMethod newMethodVariant = create0(wrapped, holder, signature, constantPool, handlers, k, methodVariantsMap);
             newMethodVariant.implementations = implementations;
             newMethodVariant.computedVTableIndex = computedVTableIndex;
             newMethodVariant.indirectCallTarget = indirectCallTarget;

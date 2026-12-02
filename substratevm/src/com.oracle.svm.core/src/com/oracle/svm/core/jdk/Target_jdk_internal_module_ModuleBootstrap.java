@@ -87,8 +87,10 @@ final class Target_jdk_internal_module_ModulePatcher {
 @SuppressWarnings("unused")
 final class Target_jdk_internal_module_ModulePatcher_PatchedModuleReader {
 
+    /// Finds a resource only in the patch locations. `findResource` also returns one of the
+    /// original module, whose content only `Resource.getByteBuffer` reads.
     @Alias
-    public native Resource findResource(String name) throws java.io.IOException;
+    native Resource findResourceInPatch(String name) throws java.io.IOException;
 }
 
 @TargetClass(value = jdk.internal.module.SystemModuleFinders.class)

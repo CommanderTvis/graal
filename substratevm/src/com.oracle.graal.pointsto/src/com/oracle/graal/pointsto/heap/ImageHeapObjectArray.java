@@ -31,6 +31,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 import com.oracle.graal.pointsto.ObjectScanner;
+import com.oracle.graal.pointsto.heap.value.ValueSupplier;
 import com.oracle.graal.pointsto.meta.AnalysisType;
 import com.oracle.graal.pointsto.util.AnalysisError;
 import com.oracle.graal.pointsto.util.AnalysisFuture;
@@ -54,10 +55,12 @@ public final class ImageHeapObjectArray extends ImageHeapArray {
 
         /**
          * Stores the array element values, indexed by array index. For normal constants it is set
-         * via {@link #setElementValues(Object[])} only when the constant is actually used and the
-         * hosted values of its elements may be read. For simulated constants it is set on creation.
+         * via {@link #setElementValues(Object[], ObjectScanner.ScanReason)} only when the constant
+         * is actually used and the hosted values of its elements may be read. For simulated
+         * constants it is set on creation.
          * <p>
-         * Each value is either an {@link AnalysisFuture} of {@link JavaConstant} or its result, a
+         * Each value is a {@link ValueSupplier} of the hosted value until it is first asked for,
+         * then an {@link AnalysisFuture} of {@link JavaConstant} or its result, a
          * {@link JavaConstant}. Evaluating the {@link AnalysisFuture} runs
          * {@link ImageHeapScanner#createImageHeapConstant(JavaConstant, ObjectScanner.ScanReason)}
          * which adds the result to the image heap.
@@ -68,6 +71,9 @@ public final class ImageHeapObjectArray extends ImageHeapArray {
         private Object[] arrayElementValues;
 
         final int length;
+
+        /** Why this array was scanned, for the tasks that read its elements. */
+        private ObjectScanner.ScanReason scanReason;
 
         private ObjectArrayData(AnalysisType type, JavaConstant hostedObject, Object[] arrayElementValues, int length, int identityHashCode, int id) {
             super(type, hostedObject, identityHashCode, id);
@@ -103,6 +109,12 @@ public final class ImageHeapObjectArray extends ImageHeapArray {
     }
 
     public void setElementValues(Object[] elementValues) {
+        setElementValues(elementValues, null);
+    }
+
+    void setElementValues(Object[] elementValues, ObjectScanner.ScanReason scanReason) {
+        /* Published by the following write of the values. */
+        getConstantData().scanReason = scanReason;
         boolean success = elementsHandle.compareAndSet(constantData, null, canonicalizeElementValues(elementValues));
         AnalysisError.guarantee(success, "Unexpected field values reference for constant %s", this);
     }
@@ -138,10 +150,21 @@ public final class ImageHeapObjectArray extends ImageHeapArray {
      */
     @Override
     public Object getElement(int idx) {
-        Object value = arrayHandle.getVolatile(getElementValues(), idx);
+        Object[] elementValues = getElementValues();
+        Object value = arrayHandle.getVolatile(elementValues, idx);
+        if (value instanceof ValueSupplier<?>) {
+            value = installElementTask(elementValues, idx, value);
+        }
         assert value instanceof JavaConstant || value instanceof AnalysisFuture<?> : "Unexpected element slot value at index %d in %s: %s (type %s). Expected a JavaConstant or AnalysisFuture."
                         .formatted(idx, this, value, value == null ? "null" : value.getClass().getName());
         return value;
+    }
+
+    private Object installElementTask(Object[] elementValues, int idx, Object rawValue) {
+        JavaConstant rawElementValue = (JavaConstant) ((ValueSupplier<?>) rawValue).get();
+        Object task = constantData.type.getUniverse().getHeapScanner().createElementTask(this, idx, rawElementValue, getConstantData().scanReason);
+        /* Another thread may have installed its task, which then is the one to use. */
+        return arrayHandle.compareAndSet(elementValues, idx, rawValue, task) ? task : arrayHandle.getVolatile(elementValues, idx);
     }
 
     /**
@@ -187,6 +210,10 @@ public final class ImageHeapObjectArray extends ImageHeapArray {
 
         Object[] arrayElements = getElementValues();
         Objects.requireNonNull(arrayElements, "Cannot clone an array before the element values are set.");
+        /* The clone shares the tasks, which have to write their results to this array. */
+        for (int idx = 0; idx < arrayElements.length; idx++) {
+            getElement(idx);
+        }
         Object[] newArrayElementValues = arrayElements.length == 0 ? EMPTY_ELEMENT_VALUES : Arrays.copyOf(arrayElements, arrayElements.length);
         /* The new constant is never backed by a hosted object, regardless of the input object. */
         return new ImageHeapObjectArray(new ObjectArrayData(constantData.type, null, newArrayElementValues, arrayElements.length, -1, -1), compressed);

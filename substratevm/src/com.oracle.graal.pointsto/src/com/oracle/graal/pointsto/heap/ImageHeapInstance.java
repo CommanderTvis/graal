@@ -62,16 +62,20 @@ public final class ImageHeapInstance extends ImageHeapConstant {
 
         /**
          * Stores the field values, indexed by {@link AnalysisField#getPosition()}. For normal
-         * constants it is set via {@link #setFieldValues(Object[])} only when the constant is
-         * actually used and the hosted values of its fields may be read. For simulated constants it
-         * is set on creation.
+         * constants it is set via {@link #setFieldValues(Object[], ObjectScanner.ScanReason)} only
+         * when the constant is actually used and the hosted values of its fields may be read. For
+         * simulated constants it is set on creation.
          * <p>
-         * Each value is either an {@link AnalysisFuture} of {@link JavaConstant} or its result, a
+         * Each value is a {@link ValueSupplier} of the hosted value until it is first asked for,
+         * then an {@link AnalysisFuture} of {@link JavaConstant} or its result, a
          * {@link JavaConstant}. Evaluating the {@link AnalysisFuture} runs
          * {@link ImageHeapScanner#createFieldValue(AnalysisField, ImageHeapInstance, ValueSupplier, ObjectScanner.ScanReason)}
          * which adds the result to the image heap.
          */
         private Object[] fieldValues;
+
+        /** Why this object was scanned, for the tasks that read its fields. */
+        private ObjectScanner.ScanReason scanReason;
 
         private InstanceData(AnalysisType type, JavaConstant hostedObject, Object[] fieldValues, int identityHashCode, int id) {
             super(type, hostedObject, identityHashCode, id);
@@ -102,6 +106,12 @@ public final class ImageHeapInstance extends ImageHeapConstant {
     }
 
     public void setFieldValues(Object[] fieldValues) {
+        setFieldValues(fieldValues, null);
+    }
+
+    void setFieldValues(Object[] fieldValues, ObjectScanner.ScanReason scanReason) {
+        /* Published by the following write of the values. */
+        getConstantData().scanReason = scanReason;
         boolean success = valuesHandle.compareAndSet(constantData, null, canonicalizeFieldValues(fieldValues));
         AnalysisError.guarantee(success, "Unexpected field values reference for constant %s", this);
     }
@@ -164,7 +174,18 @@ public final class ImageHeapInstance extends ImageHeapConstant {
     }
 
     public Object getFieldValue(int fieldPosition) {
-        return arrayHandle.getVolatile(getFieldValues(), fieldPosition);
+        Object[] fieldValues = getFieldValues();
+        Object value = arrayHandle.getVolatile(fieldValues, fieldPosition);
+        return value instanceof ValueSupplier<?> ? installFieldTask(fieldValues, fieldPosition, value) : value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object installFieldTask(Object[] fieldValues, int fieldPosition, Object rawValue) {
+        AnalysisType type = constantData.type;
+        AnalysisField field = (AnalysisField) type.getInstanceFields(true)[fieldPosition];
+        Object task = type.getUniverse().getHeapScanner().createFieldTask(this, field, (ValueSupplier<JavaConstant>) rawValue, getConstantData().scanReason);
+        /* Another thread may have installed its task, which then is the one to use. */
+        return arrayHandle.compareAndSet(fieldValues, fieldPosition, rawValue, task) ? task : arrayHandle.getVolatile(fieldValues, fieldPosition);
     }
 
     public int getFieldValuesSize() {
@@ -204,6 +225,10 @@ public final class ImageHeapInstance extends ImageHeapConstant {
 
         Object[] fieldValues = getFieldValues();
         Objects.requireNonNull(fieldValues, "Cannot clone an instance before the field values are set.");
+        /* The clone shares the tasks, which have to write their results to this object. */
+        for (int position = 0; position < fieldValues.length; position++) {
+            getFieldValue(position);
+        }
         Object[] newFieldValues = fieldValues.length == 0 ? EMPTY_FIELD_VALUES : Arrays.copyOf(fieldValues, fieldValues.length);
         /* The new constant is never backed by a hosted object, regardless of the input object. */
         return new ImageHeapInstance(new InstanceData(constantData.type, null, newFieldValues, -1, -1), compressed);

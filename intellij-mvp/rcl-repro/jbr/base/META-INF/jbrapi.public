@@ -1,0 +1,8 @@
+VERSION repro
+PROVIDES com.jetbrains.internal.jbrapi.JBRApi com.jetbrains.JBR.ServiceApi
+SERVICE java.awt.Window.WindowDecorations com.jetbrains.WindowDecorations
+PROVIDES java.awt.Window.CustomTitleBar com.jetbrains.WindowDecorations.CustomTitleBar
+STATIC sun.swing.SwingUtilities2 isLocalDisplay ()Z com.jetbrains.ReproDesktop isLocalDisplay
+STATIC sun.awt.SunToolkit isInstanceOf (Ljava/lang/Object;Ljava/lang/String;)Z com.jetbrains.ReproDesktop isInstanceOf
+PROVIDED sun.awt.ReproCallback com.jetbrains.ReproCallbacks.Callback
+STATIC sun.awt.ReproCallbacks callBack (Lsun/awt/ReproCallback;I)Ljava/lang/String; com.jetbrains.ReproCallbacks callBack

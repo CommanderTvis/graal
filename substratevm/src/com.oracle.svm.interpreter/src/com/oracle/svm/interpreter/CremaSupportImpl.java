@@ -59,8 +59,10 @@ import java.lang.invoke.MethodType;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -73,10 +75,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.UnmodifiableEconomicMap;
+import org.graalvm.nativeimage.ImageSingletons;
 import org.graalvm.nativeimage.Platform;
 import org.graalvm.nativeimage.Platforms;
 import org.graalvm.nativeimage.c.function.CFunctionPointer;
 import org.graalvm.word.Pointer;
+import org.graalvm.word.UnsignedWord;
 import org.graalvm.word.impl.Word;
 
 import com.oracle.graal.pointsto.constraints.UnsupportedPlatformException;
@@ -92,6 +96,10 @@ import com.oracle.svm.core.hub.DynamicHubUtils;
 import com.oracle.svm.core.hub.DynamicHubUtils.TypeCheckData;
 import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.guest.staging.core.hub.LayoutEncoding;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
+import com.oracle.svm.core.os.VirtualMemoryProvider;
+import com.oracle.svm.core.util.PointerUtils;
+import com.oracle.svm.guest.staging.core.heap.Heap;
 import com.oracle.svm.guest.staging.hub.ClassDefinitionInfo;
 import com.oracle.svm.core.hub.RuntimeDynamicHubMetadata;
 import com.oracle.svm.core.hub.RuntimeReflectionMetadata;
@@ -105,6 +113,8 @@ import com.oracle.svm.core.invoke.Target_java_lang_invoke_MemberName;
 import com.oracle.svm.core.meta.MethodRefUtils;
 import com.oracle.svm.guest.staging.core.metaspace.Metaspace;
 import com.oracle.svm.espresso.classfile.ConstantPool;
+import com.oracle.svm.util.OriginalClassProvider;
+import com.oracle.svm.util.OriginalMethodProvider;
 import com.oracle.svm.espresso.classfile.Constants;
 import com.oracle.svm.espresso.classfile.JavaKind;
 import com.oracle.svm.espresso.classfile.ParserConstantPool;
@@ -141,6 +151,7 @@ import com.oracle.svm.guest.staging.core.graal.KnownIntrinsics;
 import com.oracle.svm.guest.staging.core.heap.UnknownPrimitiveField;
 import com.oracle.svm.guest.staging.jdk.InternalVMMethod;
 import com.oracle.svm.guest.staging.log.Log;
+import com.oracle.svm.hosted.classloading.RuntimeClassLoadingFeature;
 import com.oracle.svm.hosted.substitute.DeletedElementException;
 import com.oracle.svm.interpreter.fieldlayout.FieldLayout;
 import com.oracle.svm.interpreter.metadata.AccessChecks;
@@ -203,10 +214,38 @@ public class CremaSupportImpl implements CremaSupport {
         List<InterpreterResolvedJavaMethod> methods = buildInterpreterMethods(analysisType, analysisUniverse, btiUniverse);
         List<InterpreterResolvedJavaField> fields = buildInterpreterFields(analysisType, analysisUniverse, btiUniverse);
 
+        if (isUnchangedApplicationClass(analysisType)) {
+            objectType.allowBodiesFromClassFile();
+        } else if (RuntimeClassLoading.jdkBodiesFromClassFile()) {
+            long checksum = RuntimeClassLoadingFeature.jdkClassFileChecksum(analysisType);
+            if (checksum >= 0) {
+                objectType.allowBodiesFromJDKClassFile(checksum);
+                for (InterpreterResolvedJavaMethod method : methods) {
+                    if (method.isChangedByImage()) {
+                        RuntimeClassLoadingFeature.countChangedJDKMethod();
+                    }
+                }
+            }
+        }
+
         objectType.setDeclaredMethods(methods.toArray(InterpreterResolvedJavaMethod.EMPTY_ARRAY));
         objectType.setDeclaredFields(fields.toArray(InterpreterResolvedJavaField.EMPTY_ARRAY));
 
         return interpreterType;
+    }
+
+    /**
+     * Whether a type is a class of the application that the image takes as its class file describes
+     * it. A substitution, an injected field, or another change wraps the type of the host VM, which
+     * then is not what the analysis sees.
+     */
+    @Platforms(Platform.HOSTED_ONLY.class)
+    private static boolean isUnchangedApplicationClass(AnalysisType type) {
+        if (type.isArray() || type.getWrapped() instanceof OriginalClassProvider) {
+            return false;
+        }
+        Class<?> javaClass = OriginalClassProvider.getJavaClass(type);
+        return javaClass != null && javaClass.getClassLoader() != null && !javaClass.getModule().isNamed();
     }
 
     @Platforms(Platform.HOSTED_ONLY.class)
@@ -244,9 +283,13 @@ public class CremaSupportImpl implements CremaSupport {
             return;
         }
         InterpreterResolvedJavaMethod method = btiUniverse.getOrCreateMethod(analysisMethod, shouldRetainMethodCode(analysisMethod));
+        if (isChangedByImage(analysisMethod)) {
+            method.markChangedByImage();
+        }
         if (!method.isAbstract()) {
             MethodRefHolder substitution = cremaSubstitutions.get(method);
             if (substitution != null) {
+                method.markChangedByImage();
                 method.setNativeEntryPoint(substitution);
             } else {
                 method.setNativeEntryPoint(MethodRefUtils.create(analysisMethod));
@@ -255,6 +298,15 @@ public class CremaSupportImpl implements CremaSupport {
             method.setNativeEntryPoint(InterpreterKnownCompiledEntryPoints.getThrowAbstractMethodErrorStub());
         }
         methods.add(method);
+    }
+
+    /**
+     * Whether the image replaces or annotates a method, with a substitution, so that the body of its
+     * class file is not what the image runs for it.
+     */
+    @Platforms(Platform.HOSTED_ONLY.class)
+    private static boolean isChangedByImage(AnalysisMethod analysisMethod) {
+        return analysisMethod.getWrapped() instanceof OriginalMethodProvider;
     }
 
     @Platforms(Platform.HOSTED_ONLY.class)
@@ -582,17 +634,66 @@ public class CremaSupportImpl implements CremaSupport {
                         vTableEntrySize);
     }
 
+    @Override
+    public boolean prepareInstantiationAtRunTime(DynamicHub hub) {
+        if (hub.isInstantiated()) {
+            return true;
+        }
+        if (hub.isRuntimeLoaded() || !hub.isInstanceClass() || Modifier.isAbstract(hub.getModifiers()) || !LayoutEncoding.isPureInstance(hub.getLayoutEncoding())) {
+            return false;
+        }
+        if (!(DynamicHubUtils.getInterpreterType(hub) instanceof InterpreterResolvedObjectType type)) {
+            return false;
+        }
+        synchronized (type) {
+            if (hub.isInstantiated()) {
+                return true;
+            }
+            InterpreterResolvedJavaMethod[] vtable = type.getVtable();
+            if (vtable == null || vtable.length >= InterpreterStubSection.MAX_VTABLE_STUBS || !makeDispatchTableWritable(hub, vtable.length)) {
+                return false;
+            }
+            fillVTable(hub, vtable);
+            /* The table is complete before other threads see the class as instantiated. */
+            MembarNode.memoryBarrier(MembarNode.FenceKind.STORE_STORE);
+            hub.markInstantiatedAtRunTime();
+            return true;
+        }
+    }
+
+    /**
+     * The dispatch table of an image hub lies in the image heap, which can be read-only. The pages
+     * that hold it stay writable afterwards: other hubs may share them.
+     */
+    private static boolean makeDispatchTableWritable(DynamicHub hub, int length) {
+        if (!Heap.getHeap().isInImageHeap(hub)) {
+            return true;
+        }
+        UnsignedWord granularity = VirtualMemoryProvider.get().getGranularity();
+        Pointer tableStart = Word.objectToUntrackedPointer(hub).add(KnownOffsets.singleton().getVTableBaseOffset());
+        Pointer start = PointerUtils.roundDown(tableStart, granularity);
+        Pointer end = PointerUtils.roundUp(tableStart.add(Word.unsigned(length).multiply(KnownOffsets.singleton().getVTableEntrySize())), granularity);
+        return VirtualMemoryProvider.get().protect(start, end.subtract(start), VirtualMemoryProvider.Access.READ | VirtualMemoryProvider.Access.WRITE) == 0;
+    }
+
     private static void fillVTable(DynamicHub hub, InterpreterResolvedJavaMethod[] vtable) {
         int wordSize = SubstrateTarget.getWordSize();
         assert KnownOffsets.singleton().getVTableEntrySize() == wordSize : "only word size is implemented at the moment";
 
         Pointer hubStart = Word.objectToUntrackedPointer(hub);
-        Pointer hubEnd = LayoutEncoding.getMetaspaceObjectEnd(hub);
+        /* An image hub, whose dispatch table run-time class loading completes, is not in metaspace. */
+        Pointer hubEnd = Heap.getHeap().isInImageHeap(hub) ? Word.nullPointer() : LayoutEncoding.getMetaspaceObjectEnd(hub);
 
         Pointer pos = hubStart.add(KnownOffsets.singleton().getVTableBaseOffset());
         for (int i = 0; i < vtable.length; i++) {
             InterpreterResolvedJavaMethod method = vtable[i];
-            Pointer entry = method.hasNativeEntryPoint() ? (Pointer) method.getNativeEntryPoint() : getCremaStubForVTableIndex(i);
+            /*
+             * An image method without code, whose body its class file has, is interpreted, also when
+             * compiled code calls it on an object of this class.
+             */
+            boolean fromClassFile = method.hasNativeEntryPoint() && method.allowsBodyFromClassFile() &&
+                            method.getNativeEntryPoint().equal(InterpreterKnownCompiledEntryPoints.getMethodNotCompiledHandler());
+            Pointer entry = method.hasNativeEntryPoint() && !fromClassFile ? (Pointer) method.getNativeEntryPoint() : getCremaStubForVTableIndex(i);
 
             if (SubstrateOptions.useRelativeCodePointers()) {
                 /*
@@ -605,7 +706,7 @@ public class CremaSupportImpl implements CremaSupport {
 
             pos.writeWord(0, entry);
             pos = pos.add(wordSize);
-            assert pos.belowOrEqual(hubEnd);
+            assert hubEnd.isNull() || pos.belowOrEqual(hubEnd);
         }
     }
 
@@ -1986,6 +2087,42 @@ public class CremaSupportImpl implements CremaSupport {
     }
 
     @Override
+    public boolean hasClassFile(DynamicHub hub) {
+        return ClassFileReflection.hasClassFile(hub);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends com.oracle.svm.espresso.classfile.ConstantPool & jdk.vm.ci.meta.ConstantPool> T getClassFileConstantPool(DynamicHub hub) {
+        return (T) ClassFileReflection.constantPool(hub);
+    }
+
+    @Override
+    public byte[] getClassFileRawAnnotations(DynamicHub hub) {
+        return ClassFileReflection.rawAnnotations(hub);
+    }
+
+    @Override
+    public Field[] getClassFileDeclaredFields(DynamicHub hub) {
+        return ClassFileReflection.declaredFields(hub);
+    }
+
+    @Override
+    public Method[] getClassFileDeclaredMethods(DynamicHub hub) {
+        return ClassFileReflection.declaredMethods(hub);
+    }
+
+    @Override
+    public Constructor<?>[] getClassFileDeclaredConstructors(DynamicHub hub) {
+        return ClassFileReflection.declaredConstructors(hub);
+    }
+
+    @Override
+    public Object getInterpretedAccessor(Executable executable) {
+        return ClassFileReflection.accessor(executable);
+    }
+
+    @Override
     public void verifySuperAccesses(String externalName, Symbol<Name> internalName, int classModifiers, ClassLoader loader, ByteSequence pkgName, Module module,
                     Class<?> superClass, Class<?>[] superInterfaces) {
         InterpreterResolvedJavaType resolvedSuperClass = InterpreterResolvedJavaType.fromClass(superClass);
@@ -2145,5 +2282,35 @@ public class CremaSupportImpl implements CremaSupport {
             return null;
         }
         return candidate;
+    }
+
+    @Override
+    public boolean imageClassListsNestMember(ResolvedJavaType host, Symbol<Name> memberName) {
+        return ClassFileMethodBodies.listsNestMember((InterpreterResolvedObjectType) host, memberName);
+    }
+
+    @Override
+    public long getInvalidDispatchEntryHandler() {
+        return InterpreterKnownCompiledEntryPoints.getInvalidVTableEntryHandler().rawValue();
+    }
+
+    @Override
+    public long getMethodNotCompiledHandler() {
+        return InterpreterKnownCompiledEntryPoints.getMethodNotCompiledHandler().rawValue();
+    }
+
+    @Override
+    public long getDispatchStubBase() {
+        return getCremaStubForVTableIndex(0).rawValue();
+    }
+
+    @Override
+    public int getDispatchStubSize() {
+        return ImageSingletons.lookup(InterpreterStubSection.class).getVTableStubSize();
+    }
+
+    @Override
+    public int getDispatchStubCount() {
+        return InterpreterStubSection.MAX_VTABLE_STUBS;
     }
 }

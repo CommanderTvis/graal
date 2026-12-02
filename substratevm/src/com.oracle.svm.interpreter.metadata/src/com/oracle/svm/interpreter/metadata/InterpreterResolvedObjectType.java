@@ -90,6 +90,63 @@ public class InterpreterResolvedObjectType extends InterpreterResolvedJavaType {
 
     private final String sourceFileName;
 
+    /**
+     * Whether the methods of this image-built class that have no code in the image may run the bodies
+     * of its class file. False for classes that the image changes, for example by substitutions.
+     */
+    private boolean bodiesFromClassFile;
+
+    public final void allowBodiesFromClassFile() {
+        bodiesFromClassFile = true;
+    }
+
+    public final boolean allowsBodiesFromClassFile() {
+        return bodiesFromClassFile;
+    }
+
+    /** No checksum: the class file comes from the class path of the application. */
+    public static final long NO_CLASS_FILE_CHECKSUM = -1;
+
+    /**
+     * For a class of the JDK, the CRC-32 of the class file that the image was built from. Its class
+     * file is read from the {@code lib/modules} file of {@code java.home} at run time, and gives
+     * bodies and reflection only if it is the same file.
+     */
+    private long jdkClassFileChecksum = NO_CLASS_FILE_CHECKSUM;
+
+    /** Lets a class of the JDK run the bodies of its class file from java.home, if that file has the checksum. */
+    @Platforms(Platform.HOSTED_ONLY.class)
+    public final void allowBodiesFromJDKClassFile(long checksum) {
+        assert checksum >= 0 : checksum;
+        jdkClassFileChecksum = checksum;
+        bodiesFromClassFile = true;
+    }
+
+    /** Whether the class file of this type is that of a JDK module in java.home. */
+    public final boolean hasJDKClassFile() {
+        return jdkClassFileChecksum != NO_CLASS_FILE_CHECKSUM;
+    }
+
+    public final long getJDKClassFileChecksum() {
+        return jdkClassFileChecksum;
+    }
+
+    /** The major version of the class file that method bodies were read from, or 0. */
+    private volatile int classFileMajorVersion;
+
+    public final void recordClassFileMajorVersion(int majorVersion) {
+        classFileMajorVersion = majorVersion;
+    }
+
+    /**
+     * Returns the major version of the class file of this type: from its constant pool, or else from
+     * the class file that bodies of its methods were read from. Returns 0 if neither is known.
+     */
+    public final int getClassFileMajorVersion() {
+        InterpreterConstantPool pool = isArray() ? null : getConstantPool();
+        return pool != null ? pool.getMajorVersion() : classFileMajorVersion;
+    }
+
     /** Lazily allocated state whose lifetime follows this class metadata object. */
     private RuntimeClassHierarchyState runtimeClassHierarchyState;
 

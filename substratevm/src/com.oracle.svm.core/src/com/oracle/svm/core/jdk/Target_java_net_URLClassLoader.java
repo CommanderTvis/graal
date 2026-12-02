@@ -27,6 +27,7 @@ package com.oracle.svm.core.jdk;
 import java.io.Closeable;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -73,6 +74,9 @@ final class Target_jdk_internal_loader_URLClassPath {
 
     @Alias @RecomputeFieldValue(kind = RecomputeFieldValue.Kind.NewInstance, declClass = ArrayList.class)//
     private ArrayList<URL> path;
+
+    @Alias @RecomputeFieldValue(kind = RecomputeFieldValue.Kind.NewInstance, declClass = ArrayDeque.class)//
+    private ArrayDeque<URL> unopenedUrls;
 }
 
 @TargetClass(className = "jdk.internal.loader.Resource")

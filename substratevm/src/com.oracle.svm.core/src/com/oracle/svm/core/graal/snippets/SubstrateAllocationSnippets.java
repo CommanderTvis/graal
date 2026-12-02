@@ -64,6 +64,8 @@ import com.oracle.svm.guest.staging.core.hub.DynamicHubCompanion;
 import com.oracle.svm.core.hub.DynamicHubUtils;
 import com.oracle.svm.guest.staging.core.hub.LayoutEncoding;
 import com.oracle.svm.core.hub.RuntimeClassLoading;
+import com.oracle.svm.core.hub.crema.CremaSupport;
+import com.oracle.svm.shared.NeverInline;
 import com.oracle.svm.core.identityhashcode.IdentityHashCodeSupport;
 import com.oracle.svm.jvmci.shared.meta.SharedType;
 import com.oracle.svm.core.metadata.MetadataTracer;
@@ -385,6 +387,25 @@ public class SubstrateAllocationSnippets extends AllocationSnippets {
         return hub;
     }
 
+    /**
+     * With run-time class loading, any concrete class can be allocated without registration, as on a
+     * JVM: frameworks look classes up by name and allocate them through method handles or
+     * {@code Unsafe}, also classes that the image never instantiates. The image builds the layout,
+     * instance size and reference map of every instance class, so a collection is safe. A class that
+     * the analysis never saw instantiated first gets a complete dispatch table, see
+     * {@code CremaSupport.prepareInstantiationAtRunTime}.
+     */
+    @NeverInline("Slow path that writes hub metadata, which allocation snippets must not inline.")
+    private static boolean canUnsafeInstantiateWithRuntimeClassLoading(DynamicHub hub) {
+        if (RuntimeClassLoading.isSupported() && LayoutEncoding.isPureInstance(hub.getLayoutEncoding()) &&
+                        (hub.isInstantiated() || CremaSupport.singleton().prepareInstantiationAtRunTime(hub))) {
+            /* Later allocations take the fast path. */
+            hub.allowUnsafeAllocationAtRunTime();
+            return true;
+        }
+        return false;
+    }
+
     public static void validateUnsafeInstanceAllocationHub(DynamicHub hub) throws InstantiationException {
         if (hub == null) {
             throw new NullPointerException("Allocation type is null.");
@@ -392,7 +413,7 @@ public class SubstrateAllocationSnippets extends AllocationSnippets {
             throw new InstantiationException("Can only allocate instance objects for concrete classes: " + DynamicHub.toClass(hub).getTypeName());
         } else if (LayoutEncoding.isHybrid(hub.getLayoutEncoding())) {
             throw new InstantiationException("Cannot allocate objects of special hybrid types: " + DynamicHub.toClass(hub).getTypeName());
-        } else if (!hub.canUnsafeInstantiateAsInstanceSlowPath()) {
+        } else if (!hub.canUnsafeInstantiateAsInstanceSlowPath() && !canUnsafeInstantiateWithRuntimeClassLoading(hub)) {
             Class<?> clazz = DynamicHub.toClass(hub);
             if (FutureDefaultsOptions.exactReflection()) {
                 throw MissingReflectionRegistrationUtils.reportUnsafeAllocation(clazz);

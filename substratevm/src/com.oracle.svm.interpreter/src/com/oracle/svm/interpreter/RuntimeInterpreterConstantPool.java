@@ -46,7 +46,6 @@ import com.oracle.svm.espresso.classfile.descriptors.TypeSymbols;
 import com.oracle.svm.espresso.shared.meta.SignaturePolymorphicIntrinsic;
 import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.interpreter.metadata.AccessChecks;
-import com.oracle.svm.interpreter.metadata.CremaResolvedObjectType;
 import com.oracle.svm.interpreter.metadata.InterpreterConstantPool;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedInvokeGenericJavaMethod;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedJavaField;
@@ -61,8 +60,12 @@ import jdk.vm.ci.meta.UnresolvedJavaType;
 
 public final class RuntimeInterpreterConstantPool extends InterpreterConstantPool {
 
+    /** The class file of the pool, which declares the bootstrap methods that its entries name. */
+    private final ParserKlass parserKlass;
+
     public RuntimeInterpreterConstantPool(InterpreterResolvedObjectType holder, ParserKlass parserKlass) {
         super(holder, parserKlass.getConstantPool());
+        this.parserKlass = parserKlass;
         // pre-resolve the holder class so that hidden classes can resolve themselves
         cachedEntries[parserKlass.getThisKlassIndex()] = holder;
     }
@@ -85,19 +88,18 @@ public final class RuntimeInterpreterConstantPool extends InterpreterConstantPoo
     }
 
     private Object resolveDynamicConstant(int cpi, InterpreterResolvedObjectType accessingType) {
-        CremaResolvedObjectType cremaAccessingType = (CremaResolvedObjectType) accessingType;
-        BootstrapMethodsAttribute bms = cremaAccessingType.getBootstrapMethodsAttribute();
+        BootstrapMethodsAttribute bms = bootstrapMethods();
         try {
             try {
                 int bootstrapMethodIndex = dynamicBootstrapMethodAttrIndex(cpi);
                 BootstrapMethodsAttribute.Entry boostrapEntry = bms.at(bootstrapMethodIndex);
-                MethodHandle bootstrapmethodMethodHandle = resolvedMethodHandleAt(boostrapEntry.getBootstrapMethodRef(), cremaAccessingType);
-                Object[] staticArguments = getStaticArguments(boostrapEntry, cremaAccessingType);
+                MethodHandle bootstrapmethodMethodHandle = resolvedMethodHandleAt(boostrapEntry.getBootstrapMethodRef(), accessingType);
+                Object[] staticArguments = getStaticArguments(boostrapEntry, accessingType);
                 Symbol<Name> nameSymbol = dynamicName(cpi);
                 Symbol<Type> typeSymbol = dynamicType(cpi);
-                Class<?> type = resolveSymbolAndAccessCheck(typeSymbol, cremaAccessingType).getJavaClass();
+                Class<?> type = resolveSymbolAndAccessCheck(typeSymbol, accessingType).getJavaClass();
                 Object result = Target_java_lang_invoke_MethodHandleNatives.linkDynamicConstant(
-                                cremaAccessingType.getJavaClass(),
+                                accessingType.getJavaClass(),
                                 bootstrapmethodMethodHandle,
                                 nameSymbol.toString(),
                                 type,
@@ -133,8 +135,12 @@ public final class RuntimeInterpreterConstantPool extends InterpreterConstantPoo
         }
     }
 
+    private BootstrapMethodsAttribute bootstrapMethods() {
+        return (BootstrapMethodsAttribute) parserKlass.getAttribute(BootstrapMethodsAttribute.NAME);
+    }
+
     private Object resolveInvokeDynamic(int cpi, InterpreterResolvedObjectType accessingClass) {
-        BootstrapMethodsAttribute bms = ((CremaResolvedObjectType) accessingClass).getBootstrapMethodsAttribute();
+        BootstrapMethodsAttribute bms = bootstrapMethods();
         int bootstrapMethodAttrIndex = this.invokeDynamicBootstrapMethodAttrIndex(cpi);
         BootstrapMethodsAttribute.Entry bsEntry = bms.at(bootstrapMethodAttrIndex);
 

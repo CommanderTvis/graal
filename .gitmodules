@@ -1,0 +1,8 @@
+[submodule "intellij"]
+	path = intellij
+	url = ../intellij-community.git
+	shallow = true
+[submodule "labs-openjdk"]
+	path = labs-openjdk
+	url = ../labs-openjdk.git
+	shallow = true

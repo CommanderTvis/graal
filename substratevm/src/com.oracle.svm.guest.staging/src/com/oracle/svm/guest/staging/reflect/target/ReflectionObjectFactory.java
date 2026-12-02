@@ -39,6 +39,12 @@ import com.oracle.svm.shared.util.VMError;
 public final class ReflectionObjectFactory {
     public static final int FIELD_OFFSET_NONE = 0;
 
+    /**
+     * The layer id of reflection objects of an image class that run-time class loading creates from
+     * the class file of the class. Their annotation bytes index the constant pool of that class file.
+     */
+    public static final int CLASS_FILE_LAYER_ID = -100;
+
     public static Field newField(RuntimeDynamicAccessMetadata dynamicAccessMetadata, Class<?> declaringClass, String name, Class<?> type, int modifiers,
                     boolean trustedFinal, String signature, byte[] annotations, int offset, String deletedReason, byte[] typeAnnotations, int layerId) {
         return newField(dynamicAccessMetadata, declaringClass, name, type, modifiers, trustedFinal, signature, annotations, offset,

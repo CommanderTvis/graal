@@ -108,7 +108,7 @@ public final class Target_java_lang_reflect_Field {
      * base-layer class, so annotation indexes must instead use the field metadata's layer.
      */
     @Substitute
-    @TargetElement(onlyWith = ReflectionSupportPredicates.BuildingImageLayer.class)
+    @TargetElement(onlyWith = ReflectionSupportPredicates.BuildingImageLayerOrRuntimeClassLoading.class)
     @BasedOnJDKFile("https://github.com/graalvm/labs-openjdk/blob/jvmci-25.6-b27/src/java.base/share/classes/java/lang/reflect/Field.java#L1267-L1287")
     private Map<Class<? extends Annotation>, Annotation> declaredAnnotations() {
         Map<Class<? extends Annotation>, Annotation> declAnnos;

@@ -1136,6 +1136,8 @@ public abstract class SharedGraphBuilderPhase extends GraphBuilderPhase.Instance
             genThrowUnsupportedFeatureError("Incompatible lock states at merge. Native Image enforces structured locking (JVMS 2.11.10)");
 
             FixedNode exceptionPath = holder.next();
+            /* Detach the path before it gets the predecessor of the target, such as a loop exit. */
+            holder.setNext(null);
 
             Target newTarget;
             if (target.getOriginalEntry() == null) {
@@ -1148,7 +1150,6 @@ public abstract class SharedGraphBuilderPhase extends GraphBuilderPhase.Instance
                 target.getOriginalEntry().safeDelete();
             }
 
-            holder.setNext(null);
             holder.safeDelete();
 
             lastInstr = originalLast;

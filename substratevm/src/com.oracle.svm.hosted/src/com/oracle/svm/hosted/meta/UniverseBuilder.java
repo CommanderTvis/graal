@@ -375,7 +375,7 @@ public class UniverseBuilder {
             sHandlers[i] = new ExceptionHandler(h.getStartBCI(), h.getEndBCI(), h.getHandlerBCI(), h.catchTypeCPI(), catchType);
         }
 
-        HostedMethod hMethod = HostedMethod.create(hUniverse, aMethod, hDeclaringClass, signature, constantPool, sHandlers);
+        HostedMethod hMethod = HostedMethod.create(aMethod, hDeclaringClass, signature, constantPool, sHandlers);
         if (HostedImageLayerBuildingSupport.buildingExtensionLayer()) {
             HostedDynamicLayerInfo.singleton().registerHostedMethod(hMethod);
         }

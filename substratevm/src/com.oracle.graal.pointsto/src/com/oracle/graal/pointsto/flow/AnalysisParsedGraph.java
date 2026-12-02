@@ -33,6 +33,7 @@ import com.oracle.graal.pointsto.meta.AnalysisField;
 import com.oracle.graal.pointsto.meta.AnalysisMethod;
 import com.oracle.graal.pointsto.phases.SubstrateIntrinsicGraphBuilder;
 import com.oracle.graal.pointsto.util.AnalysisError;
+import com.oracle.graal.pointsto.util.EncodedGraphStore;
 import com.oracle.svm.shared.util.ClassUtil;
 
 import jdk.graal.compiler.api.runtime.GraalJVMCICompiler;
@@ -165,18 +166,42 @@ public final class AnalysisParsedGraph {
 
     private static final AnalysisParsedGraph EMPTY = new AnalysisParsedGraph(null, false, GraphMetadata.EMPTY);
 
-    private final EncodedGraph encodedGraph;
+    /** The graph, or what stands for it while it is not in the Java heap, see {@link EncodedGraphStore}. */
+    private final Object encodedGraph;
     private final boolean isIntrinsic;
     private final GraphMetadata metadata;
 
     public AnalysisParsedGraph(EncodedGraph encodedGraph, boolean isIntrinsic, GraphMetadata metadata) {
+        this((Object) withoutNodeStartOffsetsCache(encodedGraph), isIntrinsic, metadata);
+    }
+
+    private AnalysisParsedGraph(Object encodedGraph, boolean isIntrinsic, GraphMetadata metadata) {
         this.isIntrinsic = isIntrinsic;
         this.encodedGraph = encodedGraph;
         this.metadata = metadata;
     }
 
-    public EncodedGraph getEncodedGraph() {
+    /*
+     * The parsed graph of every method stays alive until the end of the analysis, but is decoded
+     * only a few times. Caching its table of contents would cost an int per node.
+     */
+    private static EncodedGraph withoutNodeStartOffsetsCache(EncodedGraph encodedGraph) {
+        if (encodedGraph != null) {
+            encodedGraph.disableNodeStartOffsetsCache();
+        }
         return encodedGraph;
+    }
+
+    /**
+     * Returns the graph, which may have to be read from a file. Use {@link #hasEncodedGraph()} to
+     * only find out whether there is one.
+     */
+    public EncodedGraph getEncodedGraph() {
+        return EncodedGraphStore.resolve(encodedGraph);
+    }
+
+    public boolean hasEncodedGraph() {
+        return encodedGraph != null;
     }
 
     public GraphMetadata getMetadata() {
@@ -286,15 +311,16 @@ public final class AnalysisParsedGraph {
             assert !Stage.isRequiredStage(Stage.firstStage(), method);
             return parseBytecodeForStage(bb, method, Stage.OPTIMIZATIONS_APPLIED);
         }
-        if (stage1Graph.encodedGraph == null) {
+        EncodedGraph stage1EncodedGraph = stage1Graph.getEncodedGraph();
+        if (stage1EncodedGraph == null) {
             return EMPTY;
         }
-        return optimizeAndEncode(bb, method, decodeParsedGraph(bb, method, stage1Graph), stage1Graph.isIntrinsic, Stage.OPTIMIZATIONS_APPLIED);
+        return optimizeAndEncode(bb, method, decodeParsedGraph(bb, method, stage1EncodedGraph), stage1Graph.isIntrinsic, Stage.OPTIMIZATIONS_APPLIED);
     }
 
     /** Decode a non-empty parsed graph without inlining or applying optimizations. */
     @SuppressWarnings("try")
-    private static StructuredGraph decodeParsedGraph(BigBang bb, AnalysisMethod method, AnalysisParsedGraph analysisParsedGraph) {
+    private static StructuredGraph decodeParsedGraph(BigBang bb, AnalysisMethod method, EncodedGraph encodedGraph) {
         // Persisted analysis graphs do not consume the structured optimization log, so avoid
         // recreating it while decoding a graph for re-encoding.
         OptionValues options = bb.getOptions().derive(DebugOptions.OptimizationLog, null);
@@ -303,13 +329,13 @@ public final class AnalysisParsedGraph {
 
         StructuredGraph result = new StructuredGraph.Builder(options, debug, bb.getHostVM().allowAssumptions(method))
                         .method(method)
-                        .trackNodeSourcePosition(analysisParsedGraph.encodedGraph.trackNodeSourcePosition())
-                        .recordInlinedMethods(analysisParsedGraph.encodedGraph.isRecordingInlinedMethods())
+                        .trackNodeSourcePosition(encodedGraph.trackNodeSourcePosition())
+                        .recordInlinedMethods(encodedGraph.isRecordingInlinedMethods())
                         .build();
 
         try (DebugContext.Scope s = debug.scope("ClosedWorldAnalysis", result, method)) {
             GraphDecoder decoder = new GraphDecoder(HOST_ARCHITECTURE, result);
-            decoder.decode(analysisParsedGraph.encodedGraph);
+            decoder.decode(encodedGraph);
             return result;
         } catch (Throwable ex) {
             throw debug.handle(ex);
@@ -330,7 +356,7 @@ public final class AnalysisParsedGraph {
             }
 
             EncodedGraph encodedGraph = GraphEncoder.encodeSingleGraph(graph, HOST_ARCHITECTURE);
-            return new AnalysisParsedGraph(encodedGraph, isIntrinsic, metadata.build());
+            return new AnalysisParsedGraph(bb.getUniverse().getEncodedGraphStores().putParsed(withoutNodeStartOffsetsCache(encodedGraph)), isIntrinsic, metadata.build());
         } catch (Throwable e) {
             throw graph.getDebug().handle(e);
         }

@@ -112,6 +112,7 @@ import com.oracle.svm.hosted.reflect.ReflectionHostedSupport;
 import com.oracle.svm.shared.option.HostedOptionKey;
 import com.oracle.svm.shared.option.HostedOptionValues;
 import com.oracle.svm.shared.util.ReflectionUtil;
+import com.oracle.svm.shared.util.SubstrateUtil;
 import com.oracle.svm.shared.util.VMError;
 import com.oracle.svm.util.OriginalClassProvider;
 
@@ -145,6 +146,11 @@ public abstract class NativeImageCodeCache {
     public static class Options {
         @Option(help = "Verify that all possible deoptimization entry points have been properly compiled and registered in the metadata")//
         public static final HostedOptionKey<Boolean> VerifyDeoptimizationEntryPoints = new HostedOptionKey<>(false);
+
+        @Option(help = "Release the debug information of the infopoints of a compilation as soon as the runtime metadata for the compilation is recorded, " +
+                        "instead of after all afterCompilation callbacks of features. A callback can then only read it for methods that are never inlined. " +
+                        "Has no effect with debug information generation, compiler dumps or assertions of the image builder.")//
+        public static final HostedOptionKey<Boolean> ReleaseCompilationDebugInfoEarly = new HostedOptionKey<>(true);
     }
 
     private int codeAreaSize = -1;
@@ -737,7 +743,17 @@ public abstract class NativeImageCodeCache {
         final HostedMethod method = pair.getLeft();
         final CompilationResult compilation = pair.getRight();
         codeInfoEncoder.addMethod(method, compilation, method.getCodeAddressOffset(), codeSizeFor(method));
+        if (releaseDebugInfoEarly && !method.hasNeverInlineDirective()) {
+            /*
+             * The frames of all compilations and the data that the encoder derives from them are
+             * otherwise in the Java heap at the same time.
+             */
+            compilation.clearInfopointDebugInfo();
+        }
     }
+
+    private final boolean releaseDebugInfoEarly = Options.ReleaseCompilationDebugInfoEarly.getValue() && !SubstrateOptions.useDebugInfoGeneration() &&
+                    DebugOptions.Dump.getValue(HostedOptionValues.singleton().get()) == null && !SubstrateUtil.assertionsEnabled();
 
     private void verifyDeoptEntries(CodeInfo codeInfo, ConstantAccess constantAccess) {
         boolean hasError = false;

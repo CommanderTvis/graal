@@ -44,6 +44,8 @@ import com.oracle.svm.espresso.classfile.descriptors.ByteSequence;
 import com.oracle.svm.graal.meta.SubstrateInstalledCodeImpl;
 import com.oracle.svm.guest.staging.core.heap.RestrictHeapAccess;
 import com.oracle.svm.guest.staging.log.Log;
+import com.oracle.svm.core.hub.RuntimeClassLoading;
+import com.oracle.svm.interpreter.ClassFileMethodBodies;
 import com.oracle.svm.interpreter.InterpreterFrame;
 import com.oracle.svm.interpreter.RistrettoInterpreterSupport;
 import com.oracle.svm.interpreter.metadata.InterpreterResolvedJavaMethod;
@@ -222,6 +224,10 @@ final class RistrettoInterpreterSupportImpl implements RistrettoInterpreterSuppo
 
     @Override
     public SubstrateInstalledCode compileImmediatelyForXComp(InterpreterResolvedJavaMethod method) {
+        if (!method.hasBytecodes() && RuntimeClassLoading.isSupported()) {
+            /* Compile an image method without code from the body of its class file. */
+            ClassFileMethodBodies.load(method);
+        }
         return RistrettoProfileSupport.compileImmediatelyForXComp(method);
     }
 }

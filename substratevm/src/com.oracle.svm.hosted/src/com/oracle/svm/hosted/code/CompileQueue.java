@@ -482,6 +482,7 @@ public class CompileQueue {
             for (HostedMethod method : universe.getMethods()) {
                 method.wrapped.clearAnalyzedGraph();
             }
+            universe.getBigBang().getUniverse().getEncodedGraphStores().analyzedGraphsReleased();
 
             if (hostedHeapDumpHandler != null) {
                 hostedHeapDumpHandler.dumpBeforeInlining();
@@ -665,6 +666,8 @@ public class CompileQueue {
         VMError.guarantee(compilations != null, "Compilation tasks were already released.");
         /* Detach instead of making an earlier view look as if nothing was compiled. */
         compilations = null;
+        /* The graphs of all methods were dropped before, with HostedMethod.clear(). */
+        universe.getBigBang().getUniverse().getEncodedGraphStores().compilationGraphsReleased();
     }
 
     public Collection<CompileTask> getCompilationTasks() {
@@ -727,7 +730,7 @@ public class CompileQueue {
                     out.format("  ; %6d; %5d; %5d; %5d; %4d; %4d;", 0, 0, 0, 0, 0, 0);
                 }
 
-                out.format(" %4d; %4d; %4d; %s%n", ci.numEntryPointCalls.get(), ci.numDirectCalls.get(), ci.numVirtualCalls.get(), method.format("%H.%n(%p) %r"));
+                out.format(" %4d; %4d; %4d; %s%n", ci.getNumEntryPointCalls(), ci.getNumDirectCalls(), ci.getNumVirtualCalls(), method.format("%H.%n(%p) %r"));
             }
         }
         out.println();
@@ -789,7 +792,7 @@ public class CompileQueue {
                 }
                 if (layeredForceCompilation(hMethod)) {
                     // when layered force compilation is triggered we try to parse all graphs
-                    if (method.wrapped.getAnalyzedGraph() != null) {
+                    if (method.wrapped.hasAnalyzedGraph()) {
                         ensureParsed(method, null, new EntryPointReason());
                     }
                     continue;
@@ -1180,12 +1183,12 @@ public class CompileQueue {
     }
 
     private static boolean parseInCurrentLayer(HostedMethod method) {
-        var hasAnalyzedGraph = method.wrapped.getAnalyzedGraph() != null;
+        var hasAnalyzedGraph = method.wrapped.hasAnalyzedGraph();
         if (!hasAnalyzedGraph && method.wrapped.reachableInCurrentLayer()) {
             SVMImageLayerLoader imageLayerLoader = HostedImageLayerBuildingSupport.singleton().getLoader();
             hasAnalyzedGraph = imageLayerLoader.hasStrengthenedGraph(method.wrapped);
         }
-        assert hasAnalyzedGraph || !method.wrapped.reachableInCurrentLayer() || method.isCompiledInPriorLayer() || method.compilationInfo.inParseQueue.get() : method;
+        assert hasAnalyzedGraph || !method.wrapped.reachableInCurrentLayer() || method.isCompiledInPriorLayer() || method.compilationInfo.isInParseQueue() : method;
         return hasAnalyzedGraph;
     }
 
@@ -1201,7 +1204,7 @@ public class CompileQueue {
                             Fold.class.getSimpleName(), method.format("%H.%n(%p)"), GraphBuilderContext.class.getSimpleName());
         }
         method.wrapped.checkGuaranteeFolded();
-        if (!method.compilationInfo.inParseQueue.getAndSet(true)) {
+        if (method.compilationInfo.enterParseQueue()) {
             executor.execute(new ParseTask(method, reason));
         }
     }
@@ -1230,14 +1233,14 @@ public class CompileQueue {
     }
 
     private static void loadPriorStrengthenedGraph(HostedMethod method) {
-        if (method.wrapped.getAnalyzedGraph() == null && method.wrapped.reachableInCurrentLayer()) {
+        if (!method.wrapped.hasAnalyzedGraph() && method.wrapped.reachableInCurrentLayer()) {
             /*
              * Only the strengthened graphs of methods that need to be analyzed in the current layer
              * are loaded.
              */
             SVMImageLayerLoader imageLayerLoader = HostedImageLayerBuildingSupport.singleton().getLoader();
             boolean hasStrengthenedGraph = imageLayerLoader.hasStrengthenedGraph(method.wrapped);
-            assert method.isCompiledInPriorLayer() || method.compilationInfo.inParseQueue.get() || hasStrengthenedGraph : method;
+            assert method.isCompiledInPriorLayer() || method.compilationInfo.isInParseQueue() || hasStrengthenedGraph : method;
             if (hasStrengthenedGraph) {
                 /*
                  * GR-59679: The loading of graphs could be even more lazy than this. It could be
@@ -1484,11 +1487,11 @@ public class CompileQueue {
 
         if (printMethodHistogram) {
             if (reason instanceof DirectCallReason) {
-                compilationInfo.numDirectCalls.incrementAndGet();
+                compilationInfo.incrementDirectCalls();
             } else if (reason instanceof VirtualCallReason) {
-                compilationInfo.numVirtualCalls.incrementAndGet();
+                compilationInfo.incrementVirtualCalls();
             } else if (reason instanceof EntryPointReason) {
-                compilationInfo.numEntryPointCalls.incrementAndGet();
+                compilationInfo.incrementEntryPointCalls();
             }
         }
 

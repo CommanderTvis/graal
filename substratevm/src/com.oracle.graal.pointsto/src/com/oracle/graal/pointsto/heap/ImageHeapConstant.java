@@ -94,7 +94,7 @@ public abstract class ImageHeapConstant implements JavaConstant, TypedConstant, 
          * receiver object is used. This way the shadow heap can contain hosted only objects, i.e.,
          * objects that cannot be reachable at run time but are processed ahead-of-time.
          */
-        AnalysisFuture<Void> hostedValuesReader;
+        volatile AnalysisFuture<Void> hostedValuesReader;
         /**
          * A constant is marked as reachable only when it is decided that it can be used at run-time
          * and its field values/array elements need to be processed. The value of the field is
@@ -164,8 +164,11 @@ public abstract class ImageHeapConstant implements JavaConstant, TypedConstant, 
      * reachability callbacks.
      */
     public void ensureReaderInstalled() {
-        if (constantData.hostedValuesReader != null) {
-            constantData.hostedValuesReader.ensureDone();
+        AnalysisFuture<Void> reader = constantData.hostedValuesReader;
+        if (reader != null) {
+            reader.ensureDone();
+            /* A completed task is of no further use, and there is one for each object. */
+            constantData.hostedValuesReader = null;
         }
     }
 
@@ -179,7 +182,8 @@ public abstract class ImageHeapConstant implements JavaConstant, TypedConstant, 
      * Simulated constants are fully initialized when they are created.
      */
     protected boolean isReaderInstalled() {
-        return constantData.hostedValuesReader == null || constantData.hostedValuesReader.isDone();
+        AnalysisFuture<Void> reader = constantData.hostedValuesReader;
+        return reader == null || reader.isDone();
     }
 
     /** Intentionally package private. Should only be set via ImageHeapScanner.markReachable. */

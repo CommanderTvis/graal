@@ -72,6 +72,7 @@ import jdk.vm.ci.meta.JavaType;
 @SingletonTraits(access = AllAccess.class, layeredCallbacks = NoLayeredCallbacks.class, other = DisallowLayered.class)
 public class InterpreterKnownCompiledEntryPoints {
     private final MethodRefHolder methodNotCompiledFtnPtr;
+    private final MethodRefHolder invalidVTableEntryFtnPtr;
 
     private final PreparedSignature stubSignature;
     private final MethodRefHolder throwIllegalAccessError;
@@ -85,6 +86,8 @@ public class InterpreterKnownCompiledEntryPoints {
     InterpreterKnownCompiledEntryPoints(FeatureImpl.BeforeAnalysisAccessImpl access, AnalysisMetaAccess metaAccess) {
         AnalysisMethod notCompiledHandler = metaAccess.lookupJavaMethod(InvalidMethodPointerHandler.METHOD_POINTER_NOT_COMPILED_HANDLER_METHOD);
         methodNotCompiledFtnPtr = new MethodRefHolder(MethodRefUtils.create(notCompiledHandler));
+        AnalysisMethod invalidVTableEntryHandler = metaAccess.lookupJavaMethod(InvalidMethodPointerHandler.INVALID_VTABLE_ENTRY_HANDLER_METHOD);
+        invalidVTableEntryFtnPtr = new MethodRefHolder(MethodRefUtils.create(invalidVTableEntryHandler));
 
         AnalysisMethod iaeStub = metaAccess.lookupJavaMethod(ReflectionUtil.lookupMethod(InterpreterKnownCompiledEntryPoints.class, "throwIllegalAccessErrorStub"));
         AnalysisMethod icceStub = metaAccess.lookupJavaMethod(ReflectionUtil.lookupMethod(InterpreterKnownCompiledEntryPoints.class, "throwIncompatibleClassChangeErrorStub"));
@@ -125,6 +128,16 @@ public class InterpreterKnownCompiledEntryPoints {
      */
     public static <T extends CFunctionPointer> T getMethodNotCompiledHandler() {
         T ptr = singleton().methodNotCompiledFtnPtr.getFunctionPointer();
+        assert ptr.rawValue() != 0;
+        return ptr;
+    }
+
+    /**
+     * Returns the handler that dispatch-table slots for methods that analysis saw as unused point
+     * to.
+     */
+    public static <T extends CFunctionPointer> T getInvalidVTableEntryHandler() {
+        T ptr = singleton().invalidVTableEntryFtnPtr.getFunctionPointer();
         assert ptr.rawValue() != 0;
         return ptr;
     }

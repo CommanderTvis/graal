@@ -459,6 +459,32 @@ final class GuestStagingDependencyBridgeImpl implements GuestStagingDependencyBr
     }
 
     @Override
+    public RuntimeConstantPool getClassFileConstantPool(Class<?> clazz) {
+        if (!RuntimeClassLoading.isSupported()) {
+            return null;
+        }
+        com.oracle.svm.espresso.classfile.ConstantPool constantPool = CremaSupport.singleton().getClassFileConstantPool(DynamicHub.fromClass(clazz));
+        return constantPool == null ? null : new RuntimeConstantPoolImpl(constantPool);
+    }
+
+    @Override
+    public Object getInterpretedAccessor(Executable executable) {
+        if (!RuntimeClassLoading.isSupported()) {
+            return null;
+        }
+        return CremaSupport.singleton().getInterpretedAccessor(executable);
+    }
+
+    @Override
+    public boolean isClassLoaded(Class<?> clazz) {
+        return DynamicHub.fromClass(clazz).isLoaded();
+    }
+
+    @Override
+    public boolean isTypeReached(Class<?> clazz) {
+        return DynamicHub.fromClass(clazz).isReached();
+    }
+
     public boolean trackUnsatisfiedTypeReachedConditions() {
         return ConfigurationFiles.Options.TrackUnsatisfiedTypeReachedConditions.getValue();
     }

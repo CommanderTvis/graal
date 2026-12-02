@@ -1,0 +1,15 @@
+%waitForSmart
+%setupSDK demo JavaSDK @JAVA_HOME@
+%waitForSmart
+%openFile src/Main.java
+%codeAnalysis CHECK_ON_RED_CODE
+%goto 8 21
+%executeEditorAction GotoDeclaration
+%assertCurrentFile PrintStream.java
+%openFile src/Main.java
+%goto 7 15
+%doComplete 1
+%assertCompletionCommand CONTAINS add addAll size
+%openFile src/Broken.java
+%doLocalInspection
+%exitApp

@@ -30,6 +30,8 @@ import org.graalvm.nativeimage.Platform;
 import org.graalvm.nativeimage.Platforms;
 
 import com.oracle.svm.guest.staging.BuilderImageLayerBuildingSupport;
+import com.oracle.svm.guest.staging.GuestImageLayerBuildingSupport;
+import com.oracle.svm.guest.staging.GuestStagingDependencyBridge;
 
 public final class ReflectionSupportPredicates {
     private ReflectionSupportPredicates() {
@@ -40,6 +42,18 @@ public final class ReflectionSupportPredicates {
         @Override
         public boolean getAsBoolean() {
             return BuilderImageLayerBuildingSupport.buildingImageLayer();
+        }
+    }
+
+    /**
+     * Layered images and run-time class loading both create reflection objects whose annotations a
+     * constant pool other than that of the declaring class describes.
+     */
+    @Platforms(Platform.HOSTED_ONLY.class)
+    public static final class BuildingImageLayerOrRuntimeClassLoading implements BooleanSupplier {
+        @Override
+        public boolean getAsBoolean() {
+            return GuestImageLayerBuildingSupport.buildingImageLayer() || GuestStagingDependencyBridge.singleton().isRuntimeClassLoadingSupported();
         }
     }
 }

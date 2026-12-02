@@ -772,14 +772,13 @@ public class ModuleLayerFeature implements InternalFeature {
             if (source == null || !source.getPackages().contains(grant.packageName())) {
                 continue;
             }
-            if (grant.targetModules().isEmpty()) {
+            if (grant.allUnnamed()) {
                 applyImagePackageGrant(accessImpl, source, grant.packageName(), moduleLayerFeatureUtils.allUnnamedModule, opens);
-            } else {
-                for (Module hostedTarget : grant.targetModules()) {
-                    Module target = namedModules.get(hostedTarget);
-                    if (target != null && target != source) {
-                        applyImagePackageGrant(accessImpl, source, grant.packageName(), target, opens);
-                    }
+            }
+            for (Module hostedTarget : grant.targetModules()) {
+                Module target = namedModules.get(hostedTarget);
+                if (target != null && target != source) {
+                    applyImagePackageGrant(accessImpl, source, grant.packageName(), target, opens);
                 }
             }
         }

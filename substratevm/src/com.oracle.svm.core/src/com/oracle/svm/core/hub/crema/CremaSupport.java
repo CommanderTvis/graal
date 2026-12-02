@@ -26,8 +26,10 @@ package com.oracle.svm.core.hub.crema;
 
 import static com.oracle.svm.shared.Uninterruptible.CALLED_FROM_UNINTERRUPTIBLE_CODE;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 import org.graalvm.nativeimage.ImageSingletons;
 import org.graalvm.nativeimage.Platform;
@@ -193,6 +195,38 @@ public interface CremaSupport {
     <T extends ConstantPool & jdk.vm.ci.meta.ConstantPool> T getConstantPool(DynamicHub hub);
 
     /**
+     * Lets an image class that the analysis never saw instantiated be allocated, as frameworks do
+     * through method handles: completes the dispatch table of its hub with compiled code and
+     * interpreter entries, then marks it instantiated. Returns whether it can be allocated now.
+     */
+    boolean prepareInstantiationAtRunTime(DynamicHub hub);
+
+    /*
+     * Reflection over a class of the application that the image contains, from the class file that
+     * the application ships. Each returns null if the class has no such class file at run time.
+     */
+
+    /** Whether reflection can read the class file of an image class. */
+    boolean hasClassFile(DynamicHub hub);
+
+    /** The constant pool of the class file of an image class, which its annotations index. */
+    <T extends ConstantPool & jdk.vm.ci.meta.ConstantPool> T getClassFileConstantPool(DynamicHub hub);
+
+    byte[] getClassFileRawAnnotations(DynamicHub hub);
+
+    Field[] getClassFileDeclaredFields(DynamicHub hub);
+
+    Method[] getClassFileDeclaredMethods(DynamicHub hub);
+
+    Constructor<?>[] getClassFileDeclaredConstructors(DynamicHub hub);
+
+    /**
+     * Returns an accessor that invokes an executable of an image class through the interpreter, for
+     * one that the image registered for queries only, or null.
+     */
+    Object getInterpretedAccessor(Executable executable);
+
+    /**
      * Verifies that a runtime-defined class can access and legally inherit from its direct
      * supertypes.
      *
@@ -227,4 +261,33 @@ public interface CremaSupport {
      * Otherwise, returns {@code null}.
      */
     ResolvedJavaMethod findCallerSensitiveAdapter(ResolvedJavaMethod callerSensitiveMethod);
+
+    /**
+     * Whether the class file of the image class {@code host} lists the class {@code memberName} in
+     * its {@code NestMembers} attribute. A class that is loaded at run time and names an image class
+     * as its nest host is a nestmate of it only then.
+     */
+    boolean imageClassListsNestMember(ResolvedJavaType host, Symbol<Name> memberName);
+
+    /*
+     * The dispatch tables of image classes point to error handlers for methods that analysis saw as
+     * unused. Code that Ristretto compiles for a loaded class can still call such a method through
+     * them, so it redirects a call that reads one of these handlers from a slot to the stub that
+     * dispatches through the interpreter table at the same index. The image heap is not changed.
+     */
+
+    /** The absolute address of the handler in dispatch slots that analysis saw as unused. */
+    long getInvalidDispatchEntryHandler();
+
+    /** The absolute address of the handler in dispatch slots of methods that were not compiled. */
+    long getMethodNotCompiledHandler();
+
+    /** The absolute address of the stub for dispatch-table index 0. */
+    long getDispatchStubBase();
+
+    /** The distance in bytes between the stubs of consecutive dispatch-table indexes. */
+    int getDispatchStubSize();
+
+    /** The number of dispatch-table indexes that have a stub. */
+    int getDispatchStubCount();
 }

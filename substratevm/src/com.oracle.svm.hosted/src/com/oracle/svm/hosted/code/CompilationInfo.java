@@ -24,8 +24,8 @@
  */
 package com.oracle.svm.hosted.code;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 
 import com.oracle.graal.pointsto.flow.AnalysisParsedGraph;
 import com.oracle.svm.core.deopt.DeoptTest;
@@ -49,7 +49,16 @@ public class CompilationInfo {
 
     protected final HostedMethod method;
 
-    protected final AtomicBoolean inParseQueue = new AtomicBoolean(false);
+    /*
+     * Atomic fields instead of atomic objects: there is one CompilationInfo for each method, and
+     * the counters are only used for the method histogram.
+     */
+    private static final AtomicIntegerFieldUpdater<CompilationInfo> IN_PARSE_QUEUE = AtomicIntegerFieldUpdater.newUpdater(CompilationInfo.class, "inParseQueue");
+    private static final AtomicLongFieldUpdater<CompilationInfo> NUM_DIRECT_CALLS = AtomicLongFieldUpdater.newUpdater(CompilationInfo.class, "numDirectCalls");
+    private static final AtomicLongFieldUpdater<CompilationInfo> NUM_VIRTUAL_CALLS = AtomicLongFieldUpdater.newUpdater(CompilationInfo.class, "numVirtualCalls");
+    private static final AtomicLongFieldUpdater<CompilationInfo> NUM_ENTRY_POINT_CALLS = AtomicLongFieldUpdater.newUpdater(CompilationInfo.class, "numEntryPointCalls");
+
+    private volatile int inParseQueue;
     /**
      * No need for this flag to be atomic, because {@link CompileQueue#compilations} is used to
      * ensure each method is compiled only once.
@@ -86,12 +95,45 @@ public class CompilationInfo {
     protected long numDuringCallEntryPoints;
 
     /* Statistics collected when method is put into compile queue. */
-    protected final AtomicLong numDirectCalls = new AtomicLong();
-    protected final AtomicLong numVirtualCalls = new AtomicLong();
-    protected final AtomicLong numEntryPointCalls = new AtomicLong();
+    private volatile long numDirectCalls;
+    private volatile long numVirtualCalls;
+    private volatile long numEntryPointCalls;
 
     public CompilationInfo(HostedMethod method) {
         this.method = method;
+    }
+
+    /** Puts the method into the parse queue, and returns whether it was not in it before. */
+    protected boolean enterParseQueue() {
+        return IN_PARSE_QUEUE.compareAndSet(this, 0, 1);
+    }
+
+    protected boolean isInParseQueue() {
+        return inParseQueue != 0;
+    }
+
+    protected void incrementDirectCalls() {
+        NUM_DIRECT_CALLS.incrementAndGet(this);
+    }
+
+    protected void incrementVirtualCalls() {
+        NUM_VIRTUAL_CALLS.incrementAndGet(this);
+    }
+
+    protected void incrementEntryPointCalls() {
+        NUM_ENTRY_POINT_CALLS.incrementAndGet(this);
+    }
+
+    protected long getNumDirectCalls() {
+        return numDirectCalls;
+    }
+
+    protected long getNumVirtualCalls() {
+        return numVirtualCalls;
+    }
+
+    protected long getNumEntryPointCalls() {
+        return numEntryPointCalls;
     }
 
     public boolean isDeoptEntry(int bci, FrameState.StackState stackState) {

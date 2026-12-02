@@ -440,6 +440,39 @@ public interface GuestStagingDependencyBridge {
     RuntimeConstantPool getRuntimeConstantPool(Class<?> clazz);
 
     /**
+     * Returns checked constant-pool access for the class file of an image class, which reflection
+     * objects marked with {@code ReflectionObjectFactory.CLASS_FILE_LAYER_ID} decode their annotations
+     * with, or {@code null} if the class has no class file at run time.
+     * <p>
+     * Remove this method when the constant-pool adapter and its Crema access move to guest/staging.
+     */
+    RuntimeConstantPool getClassFileConstantPool(Class<?> clazz);
+
+    /**
+     * Returns an accessor that invokes {@code executable} of an image class through the interpreter,
+     * or {@code null} if it cannot. With run-time class loading, an executable that the image
+     * registered for queries only can be invoked this way, as on a JVM.
+     * <p>
+     * Remove this method when the Crema accessors move to guest/staging.
+     */
+    Object getInterpretedAccessor(Executable executable);
+
+    /**
+     * Delegates to {@code com.oracle.svm.guest.staging.core.hub.DynamicHub.fromClass(clazz).isLoaded()}.
+     * <p>
+     * Remove this method when DynamicHub and its loaded-state query move to guest staging
+     * (GR-78110).
+     */
+    boolean isClassLoaded(Class<?> clazz);
+
+    /**
+     * Delegates to {@code com.oracle.svm.guest.staging.core.hub.DynamicHub.fromClass(clazz).isReached()}.
+     * <p>
+     * Remove this method when the type-reached query is available directly to guest/staging.
+     */
+    boolean isTypeReached(Class<?> clazz);
+
+    /**
      * Delegates to
      * {@code com.oracle.svm.core.configure.ConfigurationFiles.Options.TrackUnsatisfiedTypeReachedConditions.getValue()}.
      * <p>

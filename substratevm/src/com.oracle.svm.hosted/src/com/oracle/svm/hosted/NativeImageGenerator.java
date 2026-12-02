@@ -699,6 +699,14 @@ public class NativeImageGenerator {
                 BeforeUniverseBuildingAccessImpl beforeUniverseBuildingConfig = new BeforeUniverseBuildingAccessImpl(featureHandler, loader, debug, hMetaAccess);
                 featureHandler.forEachFeature(feature -> feature.beforeUniverseBuilding(beforeUniverseBuildingConfig));
 
+                /*
+                 * The parsed graphs are only needed to build the type flows and to inline before
+                 * the analysis. Strengthening the graphs uses the analyzed graphs and the type
+                 * flows, so the parsed graphs are dropped before it instead of in
+                 * bb.cleanupAfterAnalysis(), which lowers the peak memory use of the builder.
+                 */
+                aUniverse.getMethods().forEach(AnalysisMethod::clearParsedGraphs);
+
                 new UniverseBuilder(aUniverse, bb.getMetaAccess(), hUniverse, hMetaAccess, HostedConfiguration.instance().createStrengthenGraphs(bb, hUniverse),
                                 bb.getUnsupportedFeatures()).build(debug);
 

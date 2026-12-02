@@ -28,6 +28,7 @@ import static com.oracle.svm.core.jdk.Resources.RESOURCES_INTERNAL_PATH_SEPARATO
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.module.ModuleReader;
 import java.lang.module.ResolvedModule;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -387,6 +388,13 @@ public class ResourcesFeature implements InternalFeature {
                 if (isDirectory) {
                     String content = ResourcesUtils.getDirectoryContent(resourcePath, false);
                     Resources.currentLayer().registerDirectoryResource(dynamicAccessMetadata, owner, module, resourcePath, content, false);
+                } else if (resourcePath.endsWith("/") && isFileSystemDirectory(module, resourcePath)) {
+                    /*
+                     * A directory of an exploded module or of the --patch-module location of a module,
+                     * which ModuleReader.list names with a trailing slash and opens as a stream that
+                     * cannot be read. The run-time image of the JDK has no content for it either.
+                     */
+                    registerResource(dynamicAccessMetadata, owner, module, resourcePath, false, null, null);
                 } else {
                     InputStream is = module.getResourceAsStream(resourcePath);
                     registerResource(dynamicAccessMetadata, owner, module, resourcePath, false, is, null);
@@ -488,6 +496,18 @@ public class ResourcesFeature implements InternalFeature {
                 return false;
             } catch (URISyntaxException e) {
                 throw VMError.shouldNotReachHere("resourceIsDirectory for resourcePath " + resourcePath + " failed", e);
+            }
+        }
+
+        /** Whether the module reader of the module finds a resource as a directory of the file system. */
+        private static boolean isFileSystemDirectory(Module module, String resourcePath) throws IOException {
+            Optional<ResolvedModule> resolved = module.getLayer() == null ? Optional.empty() : module.getLayer().configuration().findModule(module.getName());
+            if (resolved.isEmpty()) {
+                return false;
+            }
+            try (ModuleReader reader = resolved.get().reference().open()) {
+                Optional<URI> uri = reader.find(resourcePath);
+                return uri.isPresent() && "file".equals(uri.get().getScheme()) && Files.isDirectory(Path.of(uri.get()));
             }
         }
 

@@ -241,6 +241,24 @@ public class SerializationSupport {
         return lambdaCapturingClasses.containsKey(lambdaCapturingClass);
     }
 
+    /**
+     * Whether the image registered {@code serializationTargetClass} for serialization with the
+     * constructor of {@code targetConstructorClass}. Reports nothing.
+     */
+    public static boolean hasRuntimeSerializationConstructorAccessor(Class<?> serializationTargetClass, Class<?> targetConstructorClass) {
+        return findSerializationConstructorAccessor(SubstrateUtil.cast(serializationTargetClass, DynamicHub.class), SubstrateUtil.cast(targetConstructorClass, DynamicHub.class)) != null;
+    }
+
+    private static Object findSerializationConstructorAccessor(DynamicHub declaringHub, DynamicHub targetConstructorHub) {
+        for (var singleton : layeredSingletons()) {
+            Object constructorAccessor = singleton.getSerializationConstructorAccessor0(declaringHub, targetConstructorHub, DynamicHub.toClass(declaringHub).getModifiers());
+            if (constructorAccessor != null) {
+                return constructorAccessor;
+            }
+        }
+        return null;
+    }
+
     public static Object getRuntimeSerializationConstructorAccessor(Class<?> serializationTargetClass, Class<?> targetConstructorClass) {
         SubstrateUtil.guaranteeRuntimeOnly();
         Class<?> declaringClass = serializationTargetClass;
@@ -259,11 +277,9 @@ public class SerializationSupport {
                 tracer.traceReflectionType(targetConstructorClass);
             }
         }
-        for (var singleton : layeredSingletons()) {
-            Object constructorAccessor = singleton.getSerializationConstructorAccessor0(declaringHub, targetConstructorHub, declaringClass.getModifiers());
-            if (constructorAccessor != null) {
-                return constructorAccessor;
-            }
+        Object constructorAccessor = findSerializationConstructorAccessor(declaringHub, targetConstructorHub);
+        if (constructorAccessor != null) {
+            return constructorAccessor;
         }
 
         String targetConstructorClassName = targetConstructorClass.getName();

@@ -258,6 +258,12 @@ public abstract class AbstractAnalysisEngine implements BigBang {
 
         universe.getHeapScanner().cleanupAfterAnalysis();
         universe.getHeapVerifier().cleanupAfterAnalysis();
+        universe.getEncodedGraphStores().analysisFinished();
+        /*
+         * Tasks that were posted after the last iteration of the analysis are never run, because
+         * nothing starts the executor of the analysis again. They refer to type flows.
+         */
+        executor.discardPostedBeforeStart();
     }
 
     @Override
