@@ -112,6 +112,28 @@ public final class ObjectMoveInfo {
         }
     }
 
+    /**
+     * With the parallel GC, temporarily stores the offset of a sequence within the live objects of
+     * its chunk where the new address goes, until the chunk's new location is known.
+     */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static void setNewAddressOffset(Pointer objSeqStart, UnsignedWord offset) {
+        if (useCompressedLayout()) {
+            objSeqStart.writeInt(-8, NumUtil.safeToUInt(offset.unsignedDivide(ObjectLayout.singleton().getAlignment()).rawValue()));
+        } else {
+            objSeqStart.writeWord(-16, offset);
+        }
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static UnsignedWord getNewAddressOffset(Pointer objSeqStart) {
+        if (useCompressedLayout()) {
+            return Word.unsigned(objSeqStart.readInt(-8) & 0xffff_ffffL).multiply(ObjectLayout.singleton().getAlignment());
+        } else {
+            return objSeqStart.readWord(-16);
+        }
+    }
+
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     static void setObjectSeqSize(Pointer objSeqStart, UnsignedWord nbytes) {
         if (useCompressedLayout()) {
@@ -176,7 +198,22 @@ public final class ObjectMoveInfo {
      */
     @Uninterruptible(reason = CORE_GC_CODE)
     public static void walkObjectsForFixup(AlignedHeapChunk.AlignedHeader chunk, Space space, ObjectFixupVisitor visitor) {
+        initializeFirstObjectTable(chunk);
+        walkObjectsForFixupAfterTableInitialization(chunk, space, visitor);
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    public static void initializeFirstObjectTable(AlignedHeapChunk.AlignedHeader chunk) {
         FirstObjectTable.initializeTable(AlignedChunkRememberedSet.getFirstObjectTableStart(chunk), AlignedChunkRememberedSet.getFirstObjectTableSize());
+    }
+
+    /**
+     * Variant for the parallel GC, where the first object tables of all chunks are initialized
+     * before threads fix up the chunks in any order (objects move to other chunks and enter their
+     * new locations in the tables of those chunks).
+     */
+    @Uninterruptible(reason = CORE_GC_CODE)
+    public static void walkObjectsForFixupAfterTableInitialization(AlignedHeapChunk.AlignedHeader chunk, Space space, ObjectFixupVisitor visitor) {
 
         Pointer p = AlignedHeapChunk.getObjectsStart(chunk);
         do {

@@ -319,7 +319,7 @@ public final class YoungGeneration extends Generation {
     }
 
     @Uninterruptible(reason = CORE_GC_CODE)
-    private boolean alignedChunkFitsInSurvivors(UnsignedWord size) {
+    boolean alignedChunkFitsInSurvivors(UnsignedWord size) {
         UnsignedWord sum = survivorsToSpacesAccounting.getChunkBytes().add(size);
         return sum.belowOrEqual(GCImpl.getPolicy().getSurvivorSpacesCapacity());
     }

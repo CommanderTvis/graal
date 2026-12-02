@@ -28,6 +28,7 @@ import org.graalvm.nativeimage.ImageSingletons;
 import org.graalvm.nativeimage.Platform;
 import org.graalvm.nativeimage.Platforms;
 
+import com.oracle.svm.core.SubstrateOptions;
 import com.oracle.svm.core.genscavenge.CollectionPolicy;
 import com.oracle.svm.core.genscavenge.GCAccounting;
 import com.oracle.svm.core.genscavenge.GCImpl;
@@ -77,8 +78,9 @@ public class SerialGCPerfData implements PerfDataHolder {
     public void allocate() {
         gcPolicy.allocate();
 
-        youngCollector.allocate("Serial young collection pauses");
-        oldCollector.allocate("Serial full collection pauses");
+        String collectorName = SubstrateOptions.useParallelGC() ? "Parallel" : "Serial";
+        youngCollector.allocate(collectorName + " young collection pauses");
+        oldCollector.allocate(collectorName + " full collection pauses");
 
         youngGen.allocate("young");
         youngGen.spaces[0].allocate("eden");

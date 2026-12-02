@@ -441,6 +441,24 @@ public class AddressRangeCommittedMemoryProvider extends ChunkBasedCommittedMemo
         throw alignedChunkAllocationFailed(error);
     }
 
+    @Override
+    @Uninterruptible(reason = "Allocation internals must never end up in interruptible code.")
+    HeapChunkAllocationException tryAllocateAlignedChunk(UnsignedWord nbytes, UnsignedWord alignment, WordPointer result) {
+        int error = allocateInHeapAddressSpace(nbytes, alignment, result);
+        if (error == NO_ERROR) {
+            if (VMInspectionOptions.hasNativeMemoryTrackingSupport()) {
+                NativeMemoryTracking.singleton().trackCommit(nbytes, NmtCategory.JavaHeap);
+            }
+            return null;
+        } else if (error == OUT_OF_ADDRESS_SPACE) {
+            return ALIGNED_OUT_OF_ADDRESS_SPACE;
+        } else if (error == COMMIT_FAILED) {
+            return ALIGNED_CHUNK_COMMIT_FAILED;
+        } else {
+            throw VMError.shouldNotReachHereAtRuntime();
+        }
+    }
+
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     private static HeapChunkAllocationException alignedChunkAllocationFailed(int error) {
         if (error == OUT_OF_ADDRESS_SPACE) {

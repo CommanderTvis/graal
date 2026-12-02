@@ -55,6 +55,9 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
     private final Space space;
     private AlignedHeapChunk.AlignedHeader allocChunk;
     private Pointer allocPointer;
+    /** The index of {@link #allocChunk} in list order, and the plan, with the parallel GC. */
+    private int allocIndex;
+    private ParallelCompactionPlan plan;
 
     @Platforms(Platform.HOSTED_ONLY.class)
     public PlanningVisitor(Space compactingSpace) {
@@ -63,13 +66,102 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
 
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     public void init() {
+        init(null);
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    public void init(ParallelCompactionPlan parallelPlan) {
         this.allocChunk = space.getFirstAlignedHeapChunk();
         this.allocPointer = AlignedHeapChunk.getObjectsStart(allocChunk);
+        this.allocIndex = 0;
+        this.plan = parallelPlan;
     }
 
     @Override
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     public void visitChunk(AlignedHeapChunk.AlignedHeader chunk) {
+        visitChunk(chunk, true);
+    }
+
+    /**
+     * Finds the sequences of live objects of a chunk, without assigning new addresses to them. Used
+     * by the threads of the parallel GC, which can do this for different chunks at the same time:
+     * it only accesses the chunk itself.
+     */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    public void findObjectSequences(ParallelCompactionPlan parallelPlan, int chunkIndex) {
+        visitChunk(parallelPlan.getChunk(chunkIndex), false, parallelPlan, chunkIndex);
+    }
+
+    /**
+     * Assigns new addresses to the object sequences of a chunk that {@link #findObjectSequences}
+     * has found, in the same way as {@link #visitChunk(AlignedHeapChunk.AlignedHeader)} would. Must
+     * be called for all chunks in list order, on one thread, after {@link #init(ParallelCompactionPlan)}.
+     * <p>
+     * Like the summary phase of HotSpot's PSParallelCompact, which works per region instead of per
+     * object: if all live objects of a chunk fit at the current allocation point, they move there
+     * together, so this pass only records where the chunk's live objects start (and the
+     * sequences' new addresses are computed in parallel by {@link #relocate}). Only for chunks
+     * whose objects need more than one target chunk, it follows the links between sequences.
+     */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    public void assignNewAddresses(AlignedHeapChunk.AlignedHeader chunk, int chunkIndex) {
+        boolean sweeping = GCImpl.getGCImpl().mustSweep(chunk, space);
+        if (sweeping) {
+            plan.setFinalTop(chunkIndex, HeapChunk.getTopPointer(chunk));
+            if (chunk.equal(allocChunk)) {
+                allocPointer = getSweptChunkAllocationPointer(chunk);
+            }
+            return;
+        }
+        plan.setFinalTop(chunkIndex, AlignedHeapChunk.getObjectsStart(chunk));
+        UnsignedWord liveBytes = plan.getLiveBytes(chunkIndex);
+        if (liveBytes.equal(0)) {
+            return;
+        }
+        if (!allocChunk.getAllPinned() && allocPointer.add(liveBytes).belowOrEqual(AlignedHeapChunk.getObjectsEnd(allocChunk))) {
+            /* Same result as allocating each sequence in turn, as below. */
+            plan.setRelocationBase(chunkIndex, allocPointer);
+            allocPointer = allocPointer.add(liveBytes);
+            recordAllocation();
+            plan.recordTarget(chunkIndex, allocIndex);
+            return;
+        }
+        Pointer objSeq = AlignedHeapChunk.getObjectsStart(chunk);
+        while (objSeq.isNonNull()) {
+            UnsignedWord size = ObjectMoveInfo.getObjectSeqSize(objSeq);
+            if (size.notEqual(0)) {
+                Pointer newAddress = allocate(size, chunk);
+                ObjectMoveInfo.setNewAddress(objSeq, newAddress);
+                plan.recordTarget(chunkIndex, allocIndex);
+            }
+            objSeq = ObjectMoveInfo.getNextObjectSeqAddress(objSeq);
+        }
+    }
+
+    /**
+     * Sets the new addresses of the object sequences of a chunk whose live objects all move to
+     * consecutive addresses starting at {@code base}. Different threads can do this for different
+     * chunks at the same time.
+     */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    public static void relocate(AlignedHeapChunk.AlignedHeader chunk, Pointer base) {
+        Pointer objSeq = AlignedHeapChunk.getObjectsStart(chunk);
+        while (objSeq.isNonNull()) {
+            if (ObjectMoveInfo.getObjectSeqSize(objSeq).notEqual(0)) {
+                ObjectMoveInfo.setNewAddress(objSeq, base.add(ObjectMoveInfo.getNewAddressOffset(objSeq)));
+            }
+            objSeq = ObjectMoveInfo.getNextObjectSeqAddress(objSeq);
+        }
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    private void visitChunk(AlignedHeapChunk.AlignedHeader chunk, boolean assignAddresses) {
+        visitChunk(chunk, assignAddresses, null, -1);
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    private void visitChunk(AlignedHeapChunk.AlignedHeader chunk, boolean assignAddresses, ParallelCompactionPlan parallelPlan, int chunkIndex) {
         boolean sweeping = GCImpl.getGCImpl().mustSweep(chunk, space);
         Pointer initialTop = HeapChunk.getTopPointer(chunk); // top doesn't move until we are done
 
@@ -77,6 +169,7 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
         UnsignedWord gapSize = Word.zero();
         UnsignedWord objSeqSize = Word.zero();
         UnsignedWord brickIndex = Word.zero();
+        UnsignedWord liveBytes = Word.zero();
 
         /* Initialize the move info structure at the chunk's object start location. */
         ObjectMoveInfo.setNewAddress(objSeq, objSeq);
@@ -127,8 +220,8 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
 
             } else { // not marked, i.e. not alive and start of a gap of yet unknown size
                 if (objSeqSize.notEqual(0)) { // end of an object sequence
-                    Pointer newAddress = sweeping ? objSeq : allocate(objSeqSize, chunk);
-                    ObjectMoveInfo.setNewAddress(objSeq, newAddress);
+                    setNewAddressOrOffset(objSeq, objSeqSize, liveBytes, sweeping, assignAddresses, chunk);
+                    liveBytes = liveBytes.add(objSeqSize);
                     ObjectMoveInfo.setObjectSeqSize(objSeq, objSeqSize);
 
                     objSeqSize = Word.zero();
@@ -150,13 +243,16 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
             UnsignedWord newTopOffset = chunk.getTopOffset(CHUNK_HEADER_TOP_IDENTITY).subtract(gapSize);
             chunk.setTopOffset(newTopOffset, CHUNK_HEADER_TOP_IDENTITY);
         } else if (objSeqSize.notEqual(0)) {
-            Pointer newAddress = sweeping ? objSeq : allocate(objSeqSize, chunk);
-            ObjectMoveInfo.setNewAddress(objSeq, newAddress);
+            setNewAddressOrOffset(objSeq, objSeqSize, liveBytes, sweeping, assignAddresses, chunk);
+            liveBytes = liveBytes.add(objSeqSize);
             ObjectMoveInfo.setObjectSeqSize(objSeq, objSeqSize);
         }
 
-        if (sweeping && chunk.equal(allocChunk)) {
+        if (assignAddresses && sweeping && chunk.equal(allocChunk)) {
             allocPointer = getSweptChunkAllocationPointer(chunk);
+        }
+        if (parallelPlan != null) {
+            parallelPlan.setLiveBytes(chunkIndex, liveBytes);
         }
 
         /* Set remaining brick table entries at chunk end. */
@@ -168,6 +264,17 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
     }
 
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    private void setNewAddressOrOffset(Pointer objSeq, UnsignedWord objSeqSize, UnsignedWord liveBytesBefore, boolean sweeping, boolean assignAddresses, AlignedHeapChunk.AlignedHeader chunk) {
+        if (sweeping) {
+            ObjectMoveInfo.setNewAddress(objSeq, objSeq);
+        } else if (assignAddresses) {
+            ObjectMoveInfo.setNewAddress(objSeq, allocate(objSeqSize, chunk));
+        } else {
+            ObjectMoveInfo.setNewAddressOffset(objSeq, liveBytesBefore);
+        }
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     private Pointer allocate(UnsignedWord size, AlignedHeapChunk.AlignedHeader currentChunk) {
         assert size.belowOrEqual(AlignedHeapChunk.getUsableSizeForObjects());
         Pointer p;
@@ -175,6 +282,7 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
             p = allocPointer;
             allocPointer = p.add(size);
             if (allocPointer.belowOrEqual(AlignedHeapChunk.getObjectsEnd(allocChunk))) {
+                recordAllocation();
                 return p;
             }
         }
@@ -182,6 +290,7 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
             do {
                 assert !allocChunk.equal(currentChunk) : "must not advance past currently processed chunk";
                 allocChunk = HeapChunk.getNext(allocChunk);
+                allocIndex++;
                 assert allocChunk.isNonNull();
             } while (allocChunk.getAllPinned());
 
@@ -192,7 +301,16 @@ public final class PlanningVisitor implements AlignedHeapChunk.Visitor {
             }
             allocPointer = p.add(size);
         } while (allocPointer.aboveThan(AlignedHeapChunk.getObjectsEnd(allocChunk)));
+        recordAllocation();
         return p;
+    }
+
+    /** With the parallel GC, remembers how far the chunk that was just allocated in will be filled. */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    private void recordAllocation() {
+        if (plan != null) {
+            plan.setFinalTop(allocIndex, allocPointer);
+        }
     }
 
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)

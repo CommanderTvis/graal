@@ -99,10 +99,26 @@ public abstract class NativeLibraries {
     }
 
     public void loadLibraryAbsolute(File file) {
+        /* Like the JDK, prefer a built-in library over the file: static libawt loads libawt_lwawt by path. */
+        String builtinName = builtinLibraryName(file.getName());
+        if (builtinName != null && loadLibrary0(new File(builtinName), true)) {
+            return;
+        }
         if (loadLibrary0(file, false)) {
             return;
         }
         throw new UnsatisfiedLinkError("Can't load library: " + file);
+    }
+
+    private static String builtinLibraryName(String fileName) {
+        String mapped = System.mapLibraryName("_");
+        int prefixLength = mapped.indexOf('_');
+        String prefix = mapped.substring(0, prefixLength);
+        String suffix = mapped.substring(prefixLength + 1);
+        if (fileName.length() <= prefix.length() + suffix.length() || !fileName.startsWith(prefix) || !fileName.endsWith(suffix)) {
+            return null;
+        }
+        return fileName.substring(prefix.length(), fileName.length() - suffix.length());
     }
 
     public void loadLibraryRelative(String name) {

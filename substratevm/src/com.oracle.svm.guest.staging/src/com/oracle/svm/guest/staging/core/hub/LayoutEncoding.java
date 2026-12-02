@@ -316,6 +316,40 @@ public class LayoutEncoding {
         return getSizeFromObjectInline(obj, withOptionalIdHashField);
     }
 
+    /**
+     * Like {@link #getSizeFromObjectInlineInGC(Object, boolean)}, but takes the hub and the identity
+     * hash state from {@code header} and, if the array length is within the eight bytes at the hub
+     * offset, the array length from {@code eightHeaderBytes}. The parallel GC uses this method
+     * because another GC thread can overwrite those eight bytes with a forwarding header at any time.
+     */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
+    public static UnsignedWord getSizeFromHeaderInGC(Object obj, Word header, long eightHeaderBytes, boolean addOptionalIdHashField) {
+        ObjectHeader oh = Heap.getHeap().getObjectHeader();
+        DynamicHub hub = (DynamicHub) oh.dynamicHubFromObjectHeader(header);
+        boolean withOptionalIdHashField = addOptionalIdHashField ||
+                        (ObjectLayout.singleton().isIdentityHashFieldOptional() && oh.hasOptionalIdentityHashField(header));
+        int encoding = hub.getLayoutEncoding();
+        if (isArrayLike(encoding)) {
+            return getArraySize(encoding, getArrayLengthInGC(obj, eightHeaderBytes), withOptionalIdHashField);
+        } else {
+            return getPureInstanceSize(hub, withOptionalIdHashField);
+        }
+    }
+
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
+    private static int getArrayLengthInGC(Object obj, long eightHeaderBytes) {
+        ObjectLayout ol = ObjectLayout.singleton();
+        int offsetInHeaderBytes = ol.getArrayLengthOffset() - ol.getHubOffset();
+        if (offsetInHeaderBytes < Long.BYTES) {
+            /* Little-endian: the length is in the upper half of the eight bytes. */
+            assert offsetInHeaderBytes == Integer.BYTES;
+            return (int) (eightHeaderBytes >>> Integer.SIZE);
+        }
+        return ArrayLengthNode.arrayLength(obj);
+    }
+
     @AlwaysInline("Actual inlining decided by callers.")
     @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
     private static UnsignedWord getSizeFromObjectInline(Object obj, boolean withOptionalIdHashField) {

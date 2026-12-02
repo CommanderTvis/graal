@@ -1,5 +1,10 @@
 # AGENTS.md
 
+## Fork Goal
+- The goal of the `master` branch in this fork (`CommanderTvis/graal`) is to port AWT/Swing support from Liberica Native Image Kit (NIK) to GraalVM with Crema (run-time class loading, `-H:+RuntimeClassLoading`). NIK is open source, so porting from it is allowed.
+- Work directly on `master` and actively rebase it onto upstream `master` (`oracle/graal`).
+- Keep exactly two commits on top of upstream `master`, so that rebasing stays easy. The first is one atomic commit with the NIK integration. The second holds the IntelliJ IDEA work and the ports of JetBrains Runtime features, including the fork `README.md`. Squash new changes into the commit they belong to.
+
 ## Orientation
 - GraalVM is split into `compiler/`, `espresso/`, `espresso-compiler-stub/`, `espresso-shared/`, `regex/`, `sdk/`, `substratevm/`, `sulong/`, `tools/`, `truffle/`, `visualizer/`, `vm/`, `wasm/`, and `web-image/`; each suite is managed with `mx`.
 - Read the local `AGENTS.md` or `README.md` for the suite you change.

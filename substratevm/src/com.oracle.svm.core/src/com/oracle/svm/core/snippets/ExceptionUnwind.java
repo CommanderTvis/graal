@@ -116,6 +116,13 @@ public abstract class ExceptionUnwind {
 
     @Uninterruptible(reason = "Code that is fully uninterruptible may throw and catch exceptions. Therefore, the exception handling must be fully uninterruptible as well.")
     private static void unwindException(Throwable exception, Pointer callerSP, boolean fromMethodWithCalleeSavedRegisters, boolean skipCaller) {
+        if (CurrentIsolate.getCurrentThread().isNull()) {
+            /*
+             * A thread without an isolate thread, such as a worker thread of the parallel GC, has no
+             * thread locals for unwinding and no frame that could handle the exception.
+             */
+            throw VMError.shouldNotReachHere("Exception thrown in a thread that is not attached to the isolate", exception);
+        }
         if (currentException.get() != null) {
             reportRecursiveUnwind(exception);
             return; /* Unreachable code. */

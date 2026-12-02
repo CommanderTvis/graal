@@ -30,8 +30,11 @@ import org.graalvm.nativeimage.Platform;
 import org.graalvm.nativeimage.Platforms;
 
 import com.oracle.svm.shared.AlwaysInline;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.heap.UninterruptibleObjectVisitor;
 import com.oracle.svm.core.hub.InteriorObjRefWalker;
+import com.oracle.svm.guest.staging.core.graal.KnownIntrinsics;
+import com.oracle.svm.guest.staging.hub.HubType;
 import com.oracle.svm.shared.Uninterruptible;
 
 /**
@@ -52,6 +55,15 @@ public final class GreyToBlackObjectVisitor implements UninterruptibleObjectVisi
     @AlwaysInline("GC performance")
     @Uninterruptible(reason = "Forced inlining (StoredContinuation objects must not move).", callerMustBe = true)
     public void visitObject(Object o) {
+        if (ParallelGC.isEnabled() && ParallelGC.singleton().isInParallelPhase() &&
+                        KnownIntrinsics.readHub(o).getHubType() == HubType.STORED_CONTINUATION_INSTANCE) {
+            /*
+             * Walking the frames of a continuation updates derived references with state that is
+             * shared by all threads, so only the GC thread visits continuations.
+             */
+            GCImpl.getGCImpl().deferToGCThread(o);
+            return;
+        }
         ReferenceObjectProcessing.discoverIfReference(o, objRefVisitor);
         InteriorObjRefWalker.walkObjectInline(o, objRefVisitor);
     }

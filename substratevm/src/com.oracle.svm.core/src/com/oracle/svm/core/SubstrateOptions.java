@@ -633,9 +633,24 @@ public class SubstrateOptions {
         }
     };
 
+    /**
+     * Returns true if the generational copying collector is used, either with a single GC thread
+     * ({@code --gc=serial}) or with parallel GC worker threads ({@code --gc=parallel}). Both share
+     * the heap layout, barriers, and options, so code that depends on the heap implementation
+     * should check this method. Use {@link #useParallelGC()} to tell the two apart.
+     */
     @Fold
     public static boolean useSerialGC() {
-        return !SubstrateOptions.SupportedGCs.hasBeenSet() || SubstrateOptions.SupportedGCs.getValue().contains(GCOptionValue.Serial.getValue());
+        return !SubstrateOptions.SupportedGCs.hasBeenSet() || SubstrateOptions.SupportedGCs.getValue().contains(GCOptionValue.Serial.getValue()) || useParallelGC();
+    }
+
+    /**
+     * Returns true if the generational copying collector uses parallel GC worker threads
+     * ({@code --gc=parallel}).
+     */
+    @Fold
+    public static boolean useParallelGC() {
+        return SubstrateOptions.SupportedGCs.getValue().contains(GCOptionValue.Parallel.getValue());
     }
 
     @Fold
@@ -675,6 +690,21 @@ public class SubstrateOptions {
                     SubstrateOptions.SupportedGCs.update(values, ReplacingLocatableMultiOptionValue.DelimitedString.buildWithCommaDelimiter(GCOptionValue.Epsilon.getValue()));
                 } else if (values.containsKey(SubstrateOptions.SupportedGCs) &&
                                 ((ReplacingLocatableMultiOptionValue.DelimitedString) values.get(SubstrateOptions.SupportedGCs)).contains(GCOptionValue.Epsilon.getValue())) {
+                    SubstrateOptions.SupportedGCs.update(values, ReplacingLocatableMultiOptionValue.DelimitedString.buildWithCommaDelimiter());
+                }
+            }
+        };
+
+        @LayerVerifiedOption(kind = Kind.Changed, severity = Severity.Error)//
+        @APIOption(name = "parallel", group = GCGroup.class, customHelp = "Parallel garbage collector")//
+        @Option(help = "Use a parallel GC", deprecated = true, deprecationMessage = "Please use '--gc=parallel' instead")//
+        public static final HostedOptionKey<Boolean> UseParallelGC = new HostedOptionKey<>(false) {
+            @Override
+            protected void onValueUpdate(EconomicMap<OptionKey<?>, Object> values, Boolean oldValue, Boolean newValue) {
+                if (newValue) {
+                    SubstrateOptions.SupportedGCs.update(values, ReplacingLocatableMultiOptionValue.DelimitedString.buildWithCommaDelimiter(GCOptionValue.Parallel.getValue()));
+                } else if (values.containsKey(SubstrateOptions.SupportedGCs) &&
+                                ((ReplacingLocatableMultiOptionValue.DelimitedString) values.get(SubstrateOptions.SupportedGCs)).contains(GCOptionValue.Parallel.getValue())) {
                     SubstrateOptions.SupportedGCs.update(values, ReplacingLocatableMultiOptionValue.DelimitedString.buildWithCommaDelimiter());
                 }
             }
@@ -985,7 +1015,7 @@ public class SubstrateOptions {
         }
 
         if (!useSerialGC() && !useEpsilonGC()) {
-            throw UserError.abort("The option '" + optionKey.getName() + "' can only be used together with the serial ('--gc=serial') or the epsilon garbage collector ('--gc=epsilon').");
+            throw UserError.abort("The option '" + optionKey.getName() + "' can only be used together with the serial ('--gc=serial'), the parallel ('--gc=parallel'), or the epsilon garbage collector ('--gc=epsilon').");
         }
         if (!canUseOptionalIdentityHashCodes()) {
             throw UserError.abort("Option %s cannot be used together with %s or %s.",

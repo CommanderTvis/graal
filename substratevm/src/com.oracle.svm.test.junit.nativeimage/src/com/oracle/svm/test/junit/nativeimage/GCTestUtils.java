@@ -26,6 +26,7 @@ package com.oracle.svm.test.junit.nativeimage;
 
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import org.junit.Assert;
 import org.junit.Assume;
@@ -66,13 +67,21 @@ final class GCTestUtils {
      * because, unlike the wall clock, it is not affected by clock adjustments.
      */
     static void awaitGC(BooleanSupplier condition, String message) {
+        awaitGC(condition, () -> message);
+    }
+
+    /**
+     * Like {@link #awaitGC(BooleanSupplier, String)}, but builds the message only when the wait
+     * fails, so that it describes the state after the wait and not the state before it.
+     */
+    static void awaitGC(BooleanSupplier condition, Supplier<String> message) {
         Assume.assumeFalse("The Epsilon GC never reclaims memory", SubstrateOptions.useEpsilonGC());
 
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS);
         int attempts = 0;
         while (!condition.getAsBoolean()) {
             if (System.nanoTime() - deadline >= 0) {
-                Assert.fail(message + " (still not satisfied after " + attempts + " GC attempts in " + TIMEOUT_MS + "ms)");
+                Assert.fail(message.get() + " (still not satisfied after " + attempts + " GC attempts in " + TIMEOUT_MS + "ms)");
             }
             attempts++;
             System.gc();

@@ -28,6 +28,7 @@ import static com.oracle.svm.shared.Uninterruptible.CALLED_FROM_UNINTERRUPTIBLE_
 
 import org.graalvm.nativeimage.Platform;
 import org.graalvm.nativeimage.Platforms;
+import org.graalvm.word.LocationIdentity;
 import org.graalvm.word.Pointer;
 import org.graalvm.word.UnsignedWord;
 import org.graalvm.word.WordBase;
@@ -395,6 +396,45 @@ public final class ObjectHeaderImpl extends ObjectHeader {
         writeHeaderToObject(o, header.or(MARKED_BITS));
     }
 
+    /**
+     * Marks an object with an atomic operation because several threads of the parallel GC can try
+     * to mark it at the same time. Returns true if this thread marked it.
+     * <p>
+     * Memory ordering: only the thread that marks an object scans it, and the fields it reads were
+     * written before the collection, so the mark needs no ordering beyond its atomicity. Pushing
+     * the object to another thread goes through the parallel GC's mutex.
+     */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
+    static boolean tryMarkParallel(Object o) {
+        Pointer p = Word.objectToUntrackedPointer(o);
+        if (getReferenceSize() == Integer.BYTES) {
+            while (true) {
+                int header = p.readInt(getHubOffset());
+                UnsignedWord headerWord = Word.unsigned(header & 0xFFFFFFFFL);
+                if (isMarkedHeader(headerWord)) {
+                    return false;
+                }
+                assert headerWord.and(FORWARDED_OR_MARKED2_BIT).equal(0) : "forwarded";
+                int marked = (int) headerWord.or(MARKED_BITS).rawValue();
+                if (p.logicCompareAndSwapInt(getHubOffset(), header, marked, LocationIdentity.ANY_LOCATION)) {
+                    return true;
+                }
+            }
+        } else {
+            while (true) {
+                long header = p.readLong(getHubOffset());
+                if (isMarkedHeader(Word.unsigned(header))) {
+                    return false;
+                }
+                assert (header & FORWARDED_OR_MARKED2_BIT.rawValue()) == 0 : "forwarded";
+                if (p.logicCompareAndSwapLong(getHubOffset(), header, header | MARKED_BITS.rawValue(), LocationIdentity.ANY_LOCATION)) {
+                    return true;
+                }
+            }
+        }
+    }
+
     @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
     public static void unsetMarkedAndKeepRememberedSetBit(Object o) {
         UnsignedWord header = getObjectHeaderImpl().readHeaderFromObject(o);
@@ -480,6 +520,115 @@ public final class ObjectHeaderImpl extends ObjectHeader {
     @AlwaysInline("GC performance")
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     private static UnsignedWord encodeForwardWord(Object original, Object copy) {
+        UnsignedWord originalSize = hasShift() ? LayoutEncoding.getSizeFromObjectInlineInGC(original) : Word.zero();
+        return encodeForwardWord(originalSize, copy);
+    }
+
+    /**
+     * Reads the eight bytes at the hub offset of an object, which start with its header. The
+     * parallel GC reads them once and derives everything else from them, because another GC thread
+     * can replace them with a forwarding header at any time (see
+     * {@link #installForwardingPointerParallel}).
+     */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static long readEightHeaderBytes(Pointer objectPointer) {
+        return objectPointer.readLong(getHubOffset());
+    }
+
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static void writeEightHeaderBytes(Pointer objectPointer, long eightHeaderBytes) {
+        objectPointer.writeLong(getHubOffset(), eightHeaderBytes);
+    }
+
+    /** Extracts the header from the result of {@link #readEightHeaderBytes}. */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static Word headerFromEightHeaderBytes(long eightHeaderBytes) {
+        if (getReferenceSize() == Integer.BYTES) {
+            return Word.unsigned(eightHeaderBytes & 0xFFFFFFFFL);
+        }
+        return Word.unsigned(eightHeaderBytes);
+    }
+
+    /**
+     * Returns the object that the forwarding header in {@code eightHeaderBytes} refers to. Unlike
+     * {@link #getForwardedObject(Pointer, UnsignedWord)}, this method does not read from the object
+     * again. With compressed references, the forwarding reference follows the header, and a
+     * separate read of it is not ordered with the read of the header: while another GC thread
+     * forwards the object, it could still return the bytes that were there before.
+     */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    Object getForwardedObjectFromEightHeaderBytes(long eightHeaderBytes) {
+        Word header = headerFromEightHeaderBytes(eightHeaderBytes);
+        assert isForwardedHeader(header);
+        if (hasShift()) {
+            /* The header is in the low bytes on little-endian platforms. */
+            return ReferenceAccess.singleton().uncompressReference(Word.unsigned(eightHeaderBytes >>> Integer.SIZE));
+        }
+        return ReferenceAccess.singleton().uncompressReference(clearBits(header));
+    }
+
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static long setRememberedSetBit(long eightHeaderBytes) {
+        /* The header is in the low bytes on little-endian platforms. */
+        return eightHeaderBytes | REMSET_OR_MARKED1_BIT.rawValue();
+    }
+
+    /** Sets the mark bits in the result of {@link #readEightHeaderBytes}. */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static long setMarkedBits(long eightHeaderBytes) {
+        /* The header is in the low bytes on little-endian platforms. */
+        return eightHeaderBytes | MARKED_BITS.rawValue();
+    }
+
+    /** Sets the identity hash state "in field" in the result of {@link #readEightHeaderBytes}. */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    static long setIdentityHashInField(long eightHeaderBytes) {
+        long inFieldState = IDHASH_STATE_IN_FIELD.shiftLeft(IDHASH_STATE_SHIFT).rawValue();
+        return (eightHeaderBytes & ~IDHASH_STATE_BITS.rawValue()) | inFieldState;
+    }
+
+    @Fold
+    static int getHubOffsetInGC() {
+        return getHubOffset();
+    }
+
+    /**
+     * Atomically replaces the eight bytes at the hub offset of {@code original} with a forwarding
+     * header to {@code copy}, unless another thread changed them since they were read as
+     * {@code expectedEightHeaderBytes}. Returns {@code copy} if this thread won the race, or the copy
+     * of the thread that won it.
+     * <p>
+     * Memory ordering: the compare-and-swap of a {@link Pointer} is a volatile access, which Graal
+     * emits on AArch64 with acquire and release semantics ({@code casal}, or {@code ldaxr} and
+     * {@code stlxr} with a barrier). The release orders the earlier write of the copy's header
+     * before the forwarding header. A thread that reads the forwarding header with a plain load and
+     * then reads the copy's header through that pointer is ordered by the address dependency, which
+     * AArch64 respects. Other fields of the copy are written after publication: other threads read
+     * them only after a hand-off through the parallel GC's mutex, or never (see
+     * {@code ObjectPromoter.copyAlignedObjectParallel}).
+     */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    Object installForwardingPointerParallel(Pointer originalPtr, long expectedEightHeaderBytes, UnsignedWord originalSize, Object copy) {
+        UnsignedWord forwardWord = encodeForwardWord(originalSize, copy);
+        long witness = originalPtr.compareAndSwapLong(getHubOffset(), expectedEightHeaderBytes, forwardWord.rawValue(), LocationIdentity.ANY_LOCATION);
+        if (witness == expectedEightHeaderBytes) {
+            return copy;
+        }
+        /* Only GC threads change the header during a collection, and only to forward objects. */
+        return getForwardedObjectFromEightHeaderBytes(witness);
+    }
+
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    private static UnsignedWord encodeForwardWord(UnsignedWord originalSize, Object copy) {
         UnsignedWord result;
         UnsignedWord compressedCopy = ReferenceAccess.singleton().getCompressedRepresentation(copy);
         if (hasShift()) {
@@ -491,7 +640,6 @@ public final class ObjectHeaderImpl extends ObjectHeader {
              * original size before it is copied and forwarded in the header. This size is typically
              * needed for sweeping and compaction.
              */
-            UnsignedWord originalSize = LayoutEncoding.getSizeFromObjectInlineInGC(original);
             result = compressedCopy.shiftLeft(32);
             assert result.and(originalSize).equal(0);
             result = result.or(originalSize);

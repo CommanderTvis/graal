@@ -46,7 +46,11 @@ import jdk.graal.compiler.options.Option;
 import jdk.graal.compiler.options.OptionKey;
 import jdk.graal.compiler.options.OptionType;
 
-/** Options that are only valid for the serial GC (and not for the epsilon GC). */
+/**
+ * Options that are only valid for the serial GC (and not for the epsilon GC). The parallel GC
+ * ({@code --gc=parallel}) is the serial GC with parallel worker threads, so these options apply to
+ * it as well.
+ */
 public final class SerialGCOptions {
     private static final Consumer<RuntimeOptionKey<?>> SERIAL_GC_ONLY = SerialGCOptions::validateSerialRuntimeOption;
 

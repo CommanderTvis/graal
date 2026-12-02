@@ -48,6 +48,7 @@ import com.oracle.svm.core.annotate.TargetClass;
 import com.oracle.svm.core.genscavenge.AlignedHeapChunk.AlignedHeader;
 import com.oracle.svm.core.genscavenge.UnalignedHeapChunk.UnalignedHeader;
 import com.oracle.svm.core.genscavenge.metaspace.MetaspaceImpl;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.genscavenge.remset.RememberedSet;
 import com.oracle.svm.core.graal.snippets.SubstrateAllocationSnippets;
 import com.oracle.svm.guest.staging.core.heap.GC;
@@ -243,6 +244,10 @@ public final class HeapImpl extends Heap {
     @Override
     @Uninterruptible(reason = "Tear-down in progress.")
     public boolean tearDown() {
+        if (ParallelGC.isEnabled()) {
+            /* Stop the GC worker threads before the memory they could access is freed. */
+            ParallelGC.singleton().tearDown();
+        }
         youngGeneration.tearDown();
         oldGeneration.tearDown();
         chunkProvider.tearDown();

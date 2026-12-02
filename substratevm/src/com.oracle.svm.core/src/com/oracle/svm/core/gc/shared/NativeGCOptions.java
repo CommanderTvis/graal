@@ -85,8 +85,9 @@ public class NativeGCOptions {
 
     /* gc_globals.hpp */
 
-    @Option(help = "Number of parallel threads that the GC will use.", type = OptionType.Expert)//
-    protected static final RuntimeOptionKey<Integer> ParallelGCThreads = new NativeGCRuntimeOptionKey<>(0, IsolateCreationOnly);
+    /** Also used by the parallel GC ({@code --gc=parallel}), see {@link #getParallelGCThreads}. */
+    @Option(help = "Number of parallel threads that the GC will use. G1 and parallel GC only.", type = OptionType.Expert)//
+    protected static final RuntimeOptionKey<Integer> ParallelGCThreads = new NativeGCRuntimeOptionKey<>(0, NativeGCOptions::validateParallelGCThreads, IsolateCreationOnly);
 
     @Option(help = "Dynamically choose the number of threads up to a maximum of ParallelGCThreads that the GC will use for garbage collection work.", type = OptionType.Expert)//
     protected static final RuntimeOptionKey<Boolean> UseDynamicNumberOfGCThreads = new NativeGCRuntimeOptionKey<>(true, IsolateCreationOnly);
@@ -266,6 +267,26 @@ public class NativeGCOptions {
         if (!CodeUtil.isPowerOf2(value)) {
             throw UserError.invalidOptionValue(optionKey, value, "The value must be a power of two");
         }
+    }
+
+    private static void validateParallelGCThreads(RuntimeOptionKey<Integer> optionKey) {
+        if (SubstrateOptions.useParallelGC()) {
+            if (optionKey.getValue() < 0) {
+                throw RuntimeOptionValidation.abort("The option '" + optionKey.getName() + "' must not be negative.");
+            }
+            return;
+        }
+        validatePlatformAndGC(optionKey);
+    }
+
+    /**
+     * The number of GC worker threads of the parallel GC, or 0 to choose automatically. Unlike
+     * the other options in this class, the parallel GC reads this value in Java code because it is
+     * not a native GC.
+     */
+    public static int getParallelGCThreads() {
+        assert SubstrateOptions.useParallelGC();
+        return ParallelGCThreads.getValue();
     }
 
     private static void validatePlatformAndGC(SubstrateOptionKey<?> optionKey) {

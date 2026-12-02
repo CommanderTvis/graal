@@ -27,7 +27,9 @@ package com.oracle.svm.core.heap;
 import static com.oracle.svm.shared.NeverInline.CALLER_CATCHES_IMPLICIT_EXCEPTIONS;
 
 import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
+import java.util.Objects;
 
 import org.graalvm.nativeimage.hosted.FieldValueTransformer;
 
@@ -39,9 +41,11 @@ import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
 import com.oracle.svm.core.annotate.TargetElement;
 import com.oracle.svm.core.thread.VMThreads;
+import com.oracle.svm.shared.util.SubstrateUtil;
 import com.oracle.svm.shared.util.ReflectionUtil;
 
 import jdk.internal.misc.InnocuousThread;
+import jdk.internal.ref.CleanerImpl;
 
 @TargetClass(className = "jdk.internal.ref.Cleaner")
 public final class Target_jdk_internal_ref_Cleaner {
@@ -66,6 +70,26 @@ final class Target_jdk_internal_ref_CleanerFactory {
 final class Target_java_lang_ref_Cleaner {
     @Alias//
     public Target_jdk_internal_ref_CleanerImpl impl;
+
+    /**
+     * Keeps {@code obj} reachable until its cleanable is completely constructed.
+     * <p>
+     * The constructor of {@link CleanerImpl.PhantomCleanableRef} first calls the constructor of
+     * {@code PhantomCleanable}, which adds the cleanable to the cleaner's list and is the last
+     * place that keeps {@code obj} reachable, and only then stores the cleaning action. A garbage
+     * collection in between can find {@code obj} unreachable and make the cleanable pending, and
+     * the cleaner thread can then run it before the action is stored: the resulting
+     * {@link NullPointerException} is ignored by the cleaner thread and the cleaning action never
+     * runs.
+     */
+    @Substitute
+    public Cleaner.Cleanable register(Object obj, Runnable action) {
+        Objects.requireNonNull(obj, "obj");
+        Objects.requireNonNull(action, "action");
+        Cleaner.Cleanable cleanable = new CleanerImpl.PhantomCleanableRef(obj, SubstrateUtil.cast(this, Cleaner.class), action);
+        Reference.reachabilityFence(obj);
+        return cleanable;
+    }
 }
 
 @TargetClass(className = "java.lang.ref.Cleaner$Cleanable")

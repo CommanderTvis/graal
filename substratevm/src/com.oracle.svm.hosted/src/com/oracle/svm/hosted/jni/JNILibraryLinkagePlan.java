@@ -65,6 +65,10 @@ import com.oracle.svm.shared.util.VMError;
 @SingletonTraits(access = BuildtimeAccessOnly.class, layeredCallbacks = NoLayeredCallbacks.class, other = PartiallyLayerAware.class)
 public final class JNILibraryLinkagePlan {
 
+    /** Darwin images link these AWT libraries statically by default. Closed under dependencies. */
+    private static final List<String> DARWIN_AWT_LIBRARIES = List.of("awt", "awt_lwawt", "fontmanager", "freetype", "javajpeg", "jawt", "lcms",
+                    "mlib_image", "osx", "osxapp", "osxui", "splashscreen");
+
     private final NativeLibraries nativeLibraries;
     private final Map<String, JNILibrary> libraries = new ConcurrentHashMap<>();
     private final Set<String> librariesRequiringReachability;
@@ -122,6 +126,10 @@ public final class JNILibraryLinkagePlan {
                 librariesRequiringReachability.remove(library);
             }
         });
+        if (Platform.includedIn(Platform.DARWIN.class) && Stream.concat(Stream.of("java"), DARWIN_AWT_LIBRARIES.stream()).noneMatch(library -> result.get(library) == JNILibraryLinkage.DYNAMIC)) {
+            /* One dynamic member keeps the whole family dynamic, so that dependencies stay valid. */
+            DARWIN_AWT_LIBRARIES.forEach(library -> result.put(library, JNILibraryLinkage.STATIC));
+        }
         return new JNILibraryLinkageConfiguration(result, librariesRequiringReachability);
     }
 
@@ -155,7 +163,8 @@ public final class JNILibraryLinkagePlan {
     }
 
     private static boolean mustRemainDynamic(String library) {
-        return library.equals("awt");
+        /* On Linux, `awt` selects one of two toolkit libraries with clashing symbols at run time. */
+        return library.equals("awt") && !Platform.includedIn(Platform.DARWIN.class);
     }
 
     public Set<String> getLibrariesRequiringReachability() {

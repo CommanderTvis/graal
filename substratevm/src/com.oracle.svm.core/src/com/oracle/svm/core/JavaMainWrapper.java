@@ -134,7 +134,7 @@ public class JavaMainWrapper {
     }
 
     @Uninterruptible(reason = "The caller initialized the thread state, so the callees do not need to be uninterruptible.", calleeMustBe = false)
-    private static int runCore() {
+    static int runCore() {
         return runCore0();
     }
 
@@ -244,7 +244,9 @@ public class JavaMainWrapper {
     @CEntryPoint(include = CEntryPoint.NotIncludedAutomatically.class)
     @CEntryPointOptions(prologue = NoPrologue.class, epilogue = NoEpilogue.class)
     public static int run(int argc, CCharPointerPointer argv) {
-        if (SubstrateOptions.RunMainInNewThread.getValue()) {
+        if (Platform.includedIn(Platform.DARWIN.class) && DarwinMainRunLoop.isRequired()) {
+            return DarwinMainRunLoop.run(argc, argv);
+        } else if (SubstrateOptions.RunMainInNewThread.getValue()) {
             return doRunInNewThread(argc, argv);
         } else {
             return doRun(argc, argv);
@@ -295,7 +297,7 @@ public class JavaMainWrapper {
 
     @Uninterruptible(reason = "Thread state not setup yet.")
     @LayeredCompilationBehavior(Behavior.PINNED_TO_INITIAL_LAYER)
-    private static long getJavaStackSize() {
+    static long getJavaStackSize() {
         long javaStackSize = PlatformThreads.singleton().getMainThreadRunnerJavaStackSize();
         PlatformThreads.singleton().releaseMainThreadFromCurrent();
         return javaStackSize;
@@ -303,7 +305,7 @@ public class JavaMainWrapper {
 
     @Uninterruptible(reason = "Thread state not setup yet.")
     @LayeredCompilationBehavior(Behavior.PINNED_TO_INITIAL_LAYER)
-    private static void detachCurrentThread() {
+    static void detachCurrentThread() {
         VMThreads.singleton().detachCurrentThread();
     }
 
@@ -339,7 +341,7 @@ public class JavaMainWrapper {
 
     @Uninterruptible(reason = "Thread state not setup yet.")
     @LayeredCompilationBehavior(Behavior.PINNED_TO_INITIAL_LAYER)
-    private static Isolate createMainIsolate(int argc, CCharPointerPointer argv) {
+    static Isolate createMainIsolate(int argc, CCharPointerPointer argv) {
         CPUFeatureAccess cpuFeatureAccess = ImageSingletons.lookup(CPUFeatureAccess.class);
         cpuFeatureAccess.verifyHostSupportsArchitectureEarlyOrExit();
 
@@ -351,7 +353,7 @@ public class JavaMainWrapper {
 
     @Uninterruptible(reason = "Thread state detached.")
     @LayeredCompilationBehavior(Behavior.PINNED_TO_INITIAL_LAYER)
-    private static void runShutdownOnInitialThread(Isolate isolate) {
+    static void runShutdownOnInitialThread(Isolate isolate) {
         // Re-attach the initial C thread as another Java thread for isolate shutdown.
         EnterAttachThreadForShutdown.enter(isolate);
         runShutdown();
@@ -399,7 +401,7 @@ public class JavaMainWrapper {
 
     @Uninterruptible(reason = "Thread state not setup yet.")
     @LayeredCompilationBehavior(Behavior.PINNED_TO_INITIAL_LAYER)
-    private static void reassignMainThreadObject() {
+    static void reassignMainThreadObject() {
         PlatformThreads.singleton().reassignMainThreadObject();
     }
 

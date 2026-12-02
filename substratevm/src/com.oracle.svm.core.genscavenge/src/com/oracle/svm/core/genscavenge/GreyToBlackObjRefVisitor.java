@@ -32,6 +32,7 @@ import org.graalvm.word.Pointer;
 import org.graalvm.word.impl.Word;
 
 import com.oracle.svm.shared.AlwaysInline;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.genscavenge.remset.RememberedSet;
 import com.oracle.svm.core.heap.DerivedReferenceSupport;
 import com.oracle.svm.core.heap.ReferenceAccess;
@@ -107,7 +108,18 @@ public final class GreyToBlackObjRefVisitor implements UninterruptibleObjectRefe
 
         // This is the most expensive access as it is fairly random, resulting in many cache misses.
         ObjectHeaderImpl ohi = ObjectHeaderImpl.getObjectHeaderImpl();
-        Word header = ohi.readHeaderFromPointer(p);
+        long eightHeaderBytes = 0;
+        Word header;
+        if (ParallelGC.isEnabled()) {
+            /*
+             * Another GC thread can forward the object at any time, so read the header together
+             * with the forwarding reference, which can be located after the header.
+             */
+            eightHeaderBytes = ObjectHeaderImpl.readEightHeaderBytes(p);
+            header = ObjectHeaderImpl.headerFromEightHeaderBytes(eightHeaderBytes);
+        } else {
+            header = ohi.readHeaderFromPointer(p);
+        }
 
         if (ObjectHeaderImpl.isMarkedHeader(header)) {
             // Note that marking is also used in copying collections in chunks with pinned objects.
@@ -119,7 +131,7 @@ public final class GreyToBlackObjRefVisitor implements UninterruptibleObjectRefe
             if (ObjectHeaderImpl.isForwardedHeader(header)) {
                 counters.noteForwardedReferent();
                 // Update the reference to point to the forwarded Object.
-                Object obj = ohi.getForwardedObject(p, header);
+                Object obj = ParallelGC.isEnabled() ? ohi.getForwardedObjectFromEightHeaderBytes(eightHeaderBytes) : ohi.getForwardedObject(p, header);
                 ReferenceAccess.singleton().writeObjectAt(objRef, obj, compressed);
                 RememberedSet.get().updateCardIfNecessaryInGC(holderObject, obj, objRef);
                 return;

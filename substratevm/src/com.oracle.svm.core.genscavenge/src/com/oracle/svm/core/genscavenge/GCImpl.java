@@ -61,6 +61,7 @@ import com.oracle.svm.core.genscavenge.HeapAccounting.HeapSizes;
 import com.oracle.svm.core.genscavenge.HeapChunk.Header;
 import com.oracle.svm.core.genscavenge.UnalignedHeapChunk.UnalignedHeader;
 import com.oracle.svm.core.genscavenge.metaspace.MetaspaceImpl;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.genscavenge.remset.RememberedSet;
 import com.oracle.svm.core.heap.AbstractPinnedObjectSupport;
 import com.oracle.svm.core.heap.CodeReferenceMapDecoder;
@@ -136,6 +137,11 @@ public final class GCImpl implements GC {
     private final SweepAndPromotePinnedChunkVisitor pinnedChunkPromotionVisitor = new SweepAndPromotePinnedChunkVisitor(chunkReleaser);
     private final MarkStack markStack = new MarkStack();
     private final MarkStack arrayMarkStack = new MarkStack();
+    /** With the parallel GC, the mark stacks of each GC thread: index 0 is the main GC thread. */
+    private final MarkStack[] threadMarkStacks = ParallelGC.isEnabled() ? createMarkStacks(markStack) : null;
+    private final MarkStack[] threadArrayMarkStacks = ParallelGC.isEnabled() ? createMarkStacks(arrayMarkStack) : null;
+    /** With the parallel GC, objects that only the main GC thread may visit. */
+    private final MarkStack deferredObjects = ParallelGC.isEnabled() ? new MarkStack() : null;
 
     private final GCAccounting accounting = new GCAccounting();
     private final Timers timers = new Timers();
@@ -167,12 +173,21 @@ public final class GCImpl implements GC {
         policy.tearDown();
         markStack.tearDown();
         arrayMarkStack.tearDown();
+        if (ParallelGC.isEnabled()) {
+            for (int i = 1; i < threadMarkStacks.length; i++) {
+                threadMarkStacks[i].tearDown();
+                threadArrayMarkStacks[i].tearDown();
+            }
+            deferredObjects.tearDown();
+        }
     }
 
     @Override
     public String getName() {
         if (SubstrateOptions.useEpsilonGC()) {
             return "Epsilon GC";
+        } else if (SubstrateOptions.useParallelGC()) {
+            return "Parallel GC";
         } else {
             return "Serial GC";
         }
@@ -262,6 +277,11 @@ public final class GCImpl implements GC {
     private void collectOperation(CollectionVMOperationData data) {
         assert VMOperation.isGCInProgress();
         assert collectOperation.hasWork(data) : "unnecessary GC?";
+
+        if (ParallelGC.isEnabled()) {
+            /* Start the GC worker threads lazily, so that images that never collect do not pay. */
+            ParallelGC.singleton().initialize();
+        }
 
         /*
          * We use the time of the GC request as the beginning of the collection because it includes
@@ -763,6 +783,10 @@ public final class GCImpl implements GC {
 
     @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
     private void scanFromRoots() {
+        if (ParallelGC.isEnabled()) {
+            /* In a compacting full collection, copied objects are marked and visited as such. */
+            ParallelGC.singleton().beginCollection(!(SerialGCOptions.useCompactingOldGen() && completeCollection));
+        }
         long startTicks = JfrGCEvents.startGCPhasePause();
 
         try {
@@ -808,6 +832,11 @@ public final class GCImpl implements GC {
 
                 /* Visit all objects that became reachable because of runtime-installed code. */
                 scanGreyObjects();
+            }
+            if (ParallelGC.isEnabled()) {
+                assert ParallelGC.singleton().verifyAllCopiedObjectsScanned() : "objects copied after the last parallel scan";
+                /* Make the heap walkable again. */
+                ParallelGC.singleton().retireAllBuffers();
             }
         } finally {
             JfrGCEvents.emitGCPhasePauseEvent(getCollectionEpoch(), "Scan From Roots", startTicks);
@@ -1047,6 +1076,10 @@ public final class GCImpl implements GC {
 
     @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
     private void scanGreyObjectsLoop() {
+        if (ParallelGC.isEnabled()) {
+            scanGreyObjectsLoopParallel();
+            return;
+        }
         HeapImpl heap = HeapImpl.getHeapImpl();
         YoungGeneration youngGen = heap.getYoungGeneration();
         OldGeneration oldGen = heap.getOldGeneration();
@@ -1073,6 +1106,124 @@ public final class GCImpl implements GC {
         } while (hasGrey);
     }
 
+    /**
+     * With the parallel GC, the worker threads scan the grey objects: objects copied to the
+     * to-spaces and promoted unaligned chunks. Objects in chunks that must be swept are marked and
+     * pushed onto the mark stacks instead, which this thread drains between parallel phases.
+     */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    private void scanGreyObjectsLoopParallel() {
+        boolean worked;
+        do {
+            /* Hands over the work of this thread to the worker threads. */
+            worked = ParallelGC.singleton().scanInParallel();
+            while (!deferredObjects.isEmpty()) {
+                worked = true;
+                greyToBlackObjectVisitor.visitObject(deferredObjects.popObject());
+            }
+        } while (worked);
+    }
+
+    @Platforms(Platform.HOSTED_ONLY.class)
+    private static MarkStack[] createMarkStacks(MarkStack mainThreadStack) {
+        MarkStack[] stacks = new MarkStack[ParallelGC.MAX_THREADS];
+        stacks[0] = mainThreadStack;
+        for (int i = 1; i < stacks.length; i++) {
+            stacks[i] = new MarkStack();
+        }
+        return stacks;
+    }
+
+    /**
+     * With the parallel GC, visits some of the objects on the mark stacks of the GC thread with the
+     * given index, and hands some to idle threads. Returns false if the stacks are empty.
+     */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public boolean processLocalMarkStacks(int threadIndex) {
+        MarkStack objects = threadMarkStacks[threadIndex];
+        MarkStack arrays = threadArrayMarkStacks[threadIndex];
+        if (objects.isEmpty() && arrays.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < 64 && !objects.isEmpty(); i++) {
+            greyToBlackObjectVisitor.visitObject(objects.popObject());
+        }
+        if (objects.isEmpty() && !arrays.isEmpty()) {
+            scanArrayRange(arrays, greyToBlackObjectVisitor);
+        }
+        ParallelGC parallelGC = ParallelGC.singleton();
+        if (parallelGC.hasIdleWorkers() && !objects.isEmpty()) {
+            /* Keep one object for this thread, give some others away. */
+            Object kept = objects.popObject();
+            parallelGC.lock();
+            try {
+                donateLocalMarkStacks(threadIndex, 32);
+            } finally {
+                parallelGC.unlock();
+            }
+            objects.pushObject(kept);
+        }
+        return true;
+    }
+
+    /** Moves up to {@code max} entries from the mark stacks of a thread to the shared queue. */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void donateLocalMarkStacks(int threadIndex, int max) {
+        MarkStack objects = threadMarkStacks[threadIndex];
+        MarkStack arrays = threadArrayMarkStacks[threadIndex];
+        ParallelGC parallelGC = ParallelGC.singleton();
+        int count = 0;
+        while (count < max && !objects.isEmpty()) {
+            parallelGC.pushObject(objects.popObject());
+            count++;
+        }
+        while (count < max && !arrays.isEmpty()) {
+            int index = arrays.popInt();
+            parallelGC.pushArrayRange(arrays.popObject(), index);
+            count++;
+        }
+    }
+
+    /** With the parallel GC, scans part of an object array and keeps the rest for this thread. */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void scanArrayRangeInParallel(Object array, int index) {
+        MarkStack arrays = threadArrayMarkStacks[ParallelGC.singleton().getCurrentThreadIndex()];
+        arrays.pushObject(array);
+        arrays.pushInt(index);
+        scanArrayRange(arrays, greyToBlackObjectVisitor);
+    }
+
+    /** With the parallel GC, updates the references in a chunk of the compacting old generation. */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void fixupChunkInParallel(AlignedHeader chunk) {
+        ((CompactingOldGeneration) HeapImpl.getHeapImpl().getOldGeneration()).fixupChunkInParallel(chunk);
+    }
+
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void planChunkInParallel(int index) {
+        ((CompactingOldGeneration) HeapImpl.getHeapImpl().getOldGeneration()).planChunkInParallel(index);
+    }
+
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void relocateChunkInParallel(int index) {
+        ((CompactingOldGeneration) HeapImpl.getHeapImpl().getOldGeneration()).relocateChunkInParallel(index);
+    }
+
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void compactChunkInParallel(int index) {
+        ((CompactingOldGeneration) HeapImpl.getHeapImpl().getOldGeneration()).compactChunkInParallel(index);
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    boolean hasDeferredObjects() {
+        return !deferredObjects.isEmpty();
+    }
+
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    Object popDeferredObject() {
+        return deferredObjects.popObject();
+    }
+
     @AlwaysInline("GC performance")
     @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE, mayBeInlined = true)
     @SuppressWarnings("static-method")
@@ -1080,6 +1231,9 @@ public final class GCImpl implements GC {
         HeapImpl heap = HeapImpl.getHeapImpl();
         boolean isAligned = ObjectHeaderImpl.isAlignedHeader(header);
         Header<?> originalChunk = getChunk(original, isAligned);
+        if (ParallelGC.isEnabled() && !isAligned && !(SerialGCOptions.useCompactingOldGen() && completeCollection)) {
+            return promoteUnalignedObjectParallel(original, (UnalignedHeader) originalChunk);
+        }
         Space originalSpace = HeapChunk.getSpace(originalChunk);
         if (originalSpace.isToSpace()) {
             assert !SerialGCOptions.useCompactingOldGen() || !completeCollection || originalSpace.isMetaspace();
@@ -1113,6 +1267,38 @@ public final class GCImpl implements GC {
         return result;
     }
 
+    /**
+     * With the parallel GC, several threads can reach an object in the same unaligned chunk at the
+     * same time. The lock makes sure that only one of them promotes the chunk.
+     */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    private Object promoteUnalignedObjectParallel(Object original, UnalignedHeader originalChunk) {
+        HeapImpl heap = HeapImpl.getHeapImpl();
+        ParallelGC parallelGC = ParallelGC.singleton();
+        parallelGC.lock();
+        try {
+            Space originalSpace = HeapChunk.getSpace(originalChunk);
+            if (!originalSpace.isFromSpace()) {
+                /* Already promoted, possibly by another thread (to a to-space or the compacting old space). */
+                return original;
+            }
+            Object result = null;
+            if (!completeCollection && originalSpace.getNextAgeForPromotion() < policy.getTenuringAge()) {
+                result = heap.getYoungGeneration().promoteUnalignedObject(original, originalChunk, originalSpace);
+                if (result == null) {
+                    accounting.onSurvivorOverflowed();
+                }
+            }
+            if (result == null) {
+                result = heap.getOldGeneration().promoteUnalignedObject(original, originalChunk, originalSpace);
+                assert result != null : "promotion failure in old generation must have been handled";
+            }
+            return result;
+        } finally {
+            parallelGC.unlock();
+        }
+    }
+
     @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
     private static Header<?> getChunk(Object obj, boolean isAligned) {
         if (isAligned) {
@@ -1137,38 +1323,84 @@ public final class GCImpl implements GC {
             assert space.isYoungSpace() || (completeCollection && space.isOldSpace());
         }
 
-        if (!ObjectHeaderImpl.isMarked(obj)) {
+        if (ParallelGC.isEnabled()) {
+            markParallel(obj);
+        } else if (!ObjectHeaderImpl.isMarked(obj)) {
             ObjectHeaderImpl.setMarked(obj);
             pushOntoMarkStack(obj);
         }
     }
 
+    /**
+     * Lets the GC thread visit {@code obj} after the current parallel phase. Used for objects that
+     * the GC worker threads must not visit themselves.
+     */
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    public void deferToGCThread(Object obj) {
+        ParallelGC parallelGC = ParallelGC.singleton();
+        parallelGC.lock();
+        try {
+            deferredObjects.pushObject(obj);
+        } finally {
+            parallelGC.unlock();
+        }
+    }
+
+    /** With the parallel GC, several threads can mark the same object at the same time. */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE, mayBeInlined = true)
+    private void markParallel(Object obj) {
+        if (ObjectHeaderImpl.tryMarkParallel(obj)) {
+            pushOntoMarkStack(obj);
+        }
+    }
+
+    /** Lets the current GC thread scan {@code obj}, which it has marked itself. */
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE, mayBeInlined = true)
+    void pushMarkedObject(Object obj) {
+        assert ObjectHeaderImpl.isMarked(obj);
+        pushOntoMarkStack(obj);
+    }
+
     @AlwaysInline("GC performance")
     @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE, mayBeInlined = true)
     private void pushOntoMarkStack(Object obj) {
+        MarkStack objects = markStack;
+        MarkStack arrays = arrayMarkStack;
+        if (ParallelGC.isEnabled()) {
+            int threadIndex = ParallelGC.singleton().getCurrentThreadIndex();
+            objects = threadMarkStacks[threadIndex];
+            arrays = threadArrayMarkStacks[threadIndex];
+        }
         DynamicHub objHub = KnownIntrinsics.readHub(obj);
         if (objHub.getHubType() == HubType.OBJECT_ARRAY) {
             if (ArrayLengthNode.arrayLength(obj) != 0) {
-                arrayMarkStack.pushObject(obj);
-                arrayMarkStack.pushInt(0);
+                arrays.pushObject(obj);
+                arrays.pushInt(0);
             }
         } else {
-            markStack.pushObject(obj);
+            objects.pushObject(obj);
         }
     }
 
     @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
     private void scanArrayRange(GreyToBlackObjectVisitor visitor) {
-        int index = arrayMarkStack.popInt();
-        Object array = arrayMarkStack.popObject();
+        scanArrayRange(arrayMarkStack, visitor);
+    }
+
+    @Uninterruptible(reason = Uninterruptible.CORE_GC_CODE)
+    private static void scanArrayRange(MarkStack arrays, GreyToBlackObjectVisitor visitor) {
+        int index = arrays.popInt();
+        Object array = arrays.popObject();
 
         int length = ArrayLengthNode.arrayLength(array);
         final int stride = 2048;
         int count = length - index;
         if (count > stride) {
             count = stride;
-            arrayMarkStack.pushObject(array);
-            arrayMarkStack.pushInt(index + count);
+            arrays.pushObject(array);
+            arrays.pushInt(index + count);
         }
 
         visitor.visitObjectArrayRange(array, index, count);
@@ -1258,7 +1490,7 @@ public final class GCImpl implements GC {
     }
 
     @Fold
-    GreyToBlackObjectVisitor getGreyToBlackObjectVisitor() {
+    public GreyToBlackObjectVisitor getGreyToBlackObjectVisitor() {
         return greyToBlackObjectVisitor;
     }
 
@@ -1268,6 +1500,13 @@ public final class GCImpl implements GC {
         assert arrayMarkStack.isEmpty();
         markStack.clean();
         arrayMarkStack.clean();
+        if (ParallelGC.isEnabled()) {
+            for (int i = 1; i < threadMarkStacks.length; i++) {
+                threadMarkStacks[i].clean();
+                threadArrayMarkStacks[i].clean();
+            }
+            deferredObjects.clean();
+        }
     }
 
     private static class CollectionVMOperation extends NativeVMOperation {

@@ -26,8 +26,11 @@ package com.oracle.svm.core.genscavenge;
 
 import static com.oracle.svm.shared.Uninterruptible.CALLED_FROM_UNINTERRUPTIBLE_CODE;
 
+import org.graalvm.nativeimage.CurrentIsolate;
 import org.graalvm.nativeimage.Platform;
 import org.graalvm.nativeimage.Platforms;
+import com.oracle.svm.guest.staging.core.graal.stackvalue.UnsafeStackValue;
+import org.graalvm.nativeimage.c.type.WordPointer;
 import org.graalvm.word.Pointer;
 import org.graalvm.word.UnsignedWord;
 import org.graalvm.word.WordBase;
@@ -38,6 +41,7 @@ import com.oracle.svm.core.genscavenge.AlignedHeapChunk.AlignedHeader;
 import com.oracle.svm.core.genscavenge.HeapChunk.Header;
 import com.oracle.svm.core.genscavenge.UnalignedHeapChunk.UnalignedHeader;
 import com.oracle.svm.core.genscavenge.compacting.CompactingAlignedChunkAccess;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.os.CommittedMemoryProvider;
 import com.oracle.svm.core.thread.VMOperation;
 import com.oracle.svm.guest.staging.core.UnmanagedMemoryUtil;
@@ -47,6 +51,7 @@ import com.oracle.svm.guest.staging.log.Log;
 import com.oracle.svm.shared.NeverInline;
 import com.oracle.svm.shared.Uninterruptible;
 import com.oracle.svm.shared.util.UnsignedUtils;
+import com.oracle.svm.shared.util.VMError;
 
 /**
  * Allocates and frees the memory for aligned and unaligned heap chunks. The methods are
@@ -88,7 +93,11 @@ final class HeapChunkProvider {
         AlignedHeader result = popUnusedAlignedChunk();
         if (result.isNull()) {
             /* Unused list was empty, need to allocate memory. */
-            result = (AlignedHeader) ChunkBasedCommittedMemoryProvider.get().allocateAlignedChunk(chunkSize, HeapParameters.getAlignedHeapChunkAlignment());
+            if (ParallelGC.isEnabled() && CurrentIsolate.getCurrentThread().isNull()) {
+                result = allocateAlignedChunkInGCWorkerThread(chunkSize);
+            } else {
+                result = (AlignedHeader) ChunkBasedCommittedMemoryProvider.get().allocateAlignedChunk(chunkSize, HeapParameters.getAlignedHeapChunkAlignment());
+            }
         }
         AlignedHeapChunk.initialize(result, chunkSize);
         assert HeapChunk.getTopOffset(result).equal(AlignedHeapChunk.getObjectsStartOffset());
@@ -98,6 +107,21 @@ final class HeapChunkProvider {
             zapUnusedObjectMemory(result, HeapParameters.getProducedHeapChunkZapWord());
         }
         return result;
+    }
+
+    /**
+     * The worker threads of the parallel GC have no isolate thread, so they cannot unwind the
+     * exception that a failed chunk allocation throws: that would crash. Fail in the same way as
+     * the serial GC does when this exception leaves a collection, with a fatal error that names it.
+     */
+    @Uninterruptible(reason = "Allocation internals must never end up in interruptible code.")
+    private static AlignedHeader allocateAlignedChunkInGCWorkerThread(UnsignedWord chunkSize) {
+        WordPointer result = UnsafeStackValue.get(WordPointer.class);
+        HeapChunkAllocationException failure = ChunkBasedCommittedMemoryProvider.get().tryAllocateAlignedChunk(chunkSize, HeapParameters.getAlignedHeapChunkAlignment(), result);
+        if (failure != null) {
+            throw VMError.shouldNotReachHere(failure);
+        }
+        return (AlignedHeader) result.read();
     }
 
     void freeExcessAlignedChunks() {

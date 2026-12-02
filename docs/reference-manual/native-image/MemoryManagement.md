@@ -21,6 +21,8 @@ It is optimized for low memory footprint and small Java heap sizes.
 * The **G1 GC** is a multithreaded GC that is optimized to reduce stop-the-world pauses and therefore improve latency, while achieving high throughput.
 To enable it, pass the option `--gc=G1` to the `native-image` builder.
 Currently, G1 Garbage Collector can be used with Native Image on the Linux AMD64 and AArch64 architectures. (Not available in GraalVM Community Edition.)
+* The **Parallel GC** is the Serial GC with GC worker threads that copy objects in parallel during a collection, which shortens pauses on machines with several cores and larger heaps.
+To enable it, pass the option `--gc=parallel` to the `native-image` builder.
 * The **Epsilon GC** (available with GraalVM 21.2 or later) is a no-op garbage collector that does not do any garbage collection and therefore never frees any allocated memory.
 The primary use case for this GC are very short running applications that only allocate a small amount of memory.
 To enable the Epsilon GC, specify the option `--gc=epsilon` at image build time.
@@ -102,6 +104,31 @@ native-image --gc=serial -R:MaximumHeapSizePercent=25 HelloWorld
 # Execute the native image from above but increase the maximum heap size to 75% of the physical memory
 ./helloworld -XX:MaximumHeapSizePercent=75
 ```
+
+## Parallel Garbage Collector
+
+The Parallel GC uses the same generational heap, the same options, and the same collection policy as the Serial GC.
+In a young collection, it copies reachable objects with several GC worker threads instead of a single thread.
+In a full collection, it compacts the old generation in place like the Serial GC, so it needs no extra memory for a copy of the live objects.
+The worker threads mark the reachable objects, find the sequences of live objects, update the references to moved objects, and move the objects.
+One thread assigns the new addresses, which only takes one step per sequence of live objects, and scans the roots, such as thread stacks.
+To enable it, pass the option `--gc=parallel` to the `native-image` builder:
+```shell
+# Build a native image that uses the parallel GC with default settings
+native-image --gc=parallel HelloWorld
+```
+
+The GC worker threads are started at the first collection.
+By default, the number of worker threads is computed as on HotSpot: one per available processor up to 8 processors, plus 5 for every 8 processors above that, and at most 63.
+Available processors are counted like `Runtime.availableProcessors()`, so container limits and the option `-XX:ActiveProcessorCount` are taken into account.
+If no worker thread can be started, the collector prints a warning and does all work on one thread.
+To set the number of worker threads, use the runtime option `-XX:ParallelGCThreads`:
+```shell
+# Execute a native image that uses the parallel GC with 4 GC worker threads
+./helloworld -XX:ParallelGCThreads=4
+```
+
+The Parallel GC is ported from Liberica Native Image Kit.
 
 ## G1 Garbage Collector
 

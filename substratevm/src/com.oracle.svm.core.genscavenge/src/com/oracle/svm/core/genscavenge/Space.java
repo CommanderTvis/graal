@@ -334,6 +334,44 @@ public final class Space {
         accounting.unnoteUnalignedHeapChunk(uChunk);
     }
 
+    /**
+     * Moves an unaligned chunk from this space to {@code target}. Unlike extracting and appending
+     * the chunk, this method never sets the space of the chunk to null, which matters for the
+     * parallel GC because its threads read the space of chunks without holding a lock. The caller
+     * must hold the lock of the parallel GC.
+     */
+    @Uninterruptible(reason = "GC must see a consistent state.")
+    void moveUnalignedHeapChunk(UnalignedHeapChunk.UnalignedHeader uChunk, Space target) {
+        assert VMOperation.isGCInProgress() && HeapChunk.getSpace(uChunk) == this && target != this;
+
+        UnalignedHeapChunk.UnalignedHeader chunkNext = HeapChunk.getNext(uChunk);
+        UnalignedHeapChunk.UnalignedHeader chunkPrev = HeapChunk.getPrevious(uChunk);
+        if (chunkPrev.isNonNull()) {
+            HeapChunk.setNext(chunkPrev, chunkNext);
+        } else {
+            setFirstUnalignedHeapChunk(chunkNext);
+        }
+        if (chunkNext.isNonNull()) {
+            HeapChunk.setPrevious(chunkNext, chunkPrev);
+        } else {
+            setLastUnalignedHeapChunk(chunkPrev);
+        }
+        accounting.unnoteUnalignedHeapChunk(uChunk);
+
+        UnalignedHeapChunk.UnalignedHeader oldLast = target.getLastUnalignedHeapChunk();
+        HeapChunk.setSpace(uChunk, target);
+        HeapChunk.setPrevious(uChunk, oldLast);
+        HeapChunk.setNext(uChunk, Word.nullPointer());
+        if (oldLast.isNonNull()) {
+            HeapChunk.setNext(oldLast, uChunk);
+        }
+        target.setLastUnalignedHeapChunk(uChunk);
+        if (target.getFirstUnalignedHeapChunk().isNull()) {
+            target.setFirstUnalignedHeapChunk(uChunk);
+        }
+        target.accounting.noteUnalignedHeapChunk(uChunk);
+    }
+
     @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
     public AlignedHeapChunk.AlignedHeader getFirstAlignedHeapChunk() {
         return firstAlignedHeapChunk;

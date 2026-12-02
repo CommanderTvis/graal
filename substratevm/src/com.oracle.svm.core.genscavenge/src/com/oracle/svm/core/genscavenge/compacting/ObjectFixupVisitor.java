@@ -32,18 +32,28 @@ import java.lang.ref.Reference;
 import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.shared.config.ObjectLayout;
 import com.oracle.svm.shared.AlwaysInline;
+import com.oracle.svm.core.genscavenge.GCImpl;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.heap.ReferenceInternals;
 import com.oracle.svm.core.heap.UninterruptibleObjectVisitor;
 import com.oracle.svm.core.hub.InteriorObjRefWalker;
 import com.oracle.svm.guest.staging.core.graal.KnownIntrinsics;
+import com.oracle.svm.guest.staging.hub.HubType;
 import com.oracle.svm.shared.Uninterruptible;
 
 /** Visits surviving objects before compaction to update their references. */
 public final class ObjectFixupVisitor implements UninterruptibleObjectVisitor {
     private final ObjectRefFixupVisitor refFixupVisitor;
+    /** Whether continuations are left to the main GC thread (see {@link GCImpl#deferToGCThread}). */
+    private final boolean deferContinuations;
 
     public ObjectFixupVisitor(ObjectRefFixupVisitor refFixupVisitor) {
+        this(refFixupVisitor, false);
+    }
+
+    public ObjectFixupVisitor(ObjectRefFixupVisitor refFixupVisitor, boolean deferContinuations) {
         this.refFixupVisitor = refFixupVisitor;
+        this.deferContinuations = deferContinuations;
     }
 
     @Override
@@ -51,6 +61,11 @@ public final class ObjectFixupVisitor implements UninterruptibleObjectVisitor {
     @Uninterruptible(reason = "Forced inlining (StoredContinuation objects must not move).", callerMustBe = true)
     public void visitObject(Object obj) {
         DynamicHub hub = KnownIntrinsics.readHub(obj);
+        if (ParallelGC.isEnabled() && deferContinuations && hub.getHubType() == HubType.STORED_CONTINUATION_INSTANCE) {
+            /* Fixing up frames updates derived references with state shared by all threads. */
+            GCImpl.getGCImpl().deferToGCThread(obj);
+            return;
+        }
         if (probability(SLOW_PATH_PROBABILITY, hub.isReferenceInstanceClass())) {
             // update Target_java_lang_ref_Reference.referent
             Reference<?> dr = (Reference<?>) obj;

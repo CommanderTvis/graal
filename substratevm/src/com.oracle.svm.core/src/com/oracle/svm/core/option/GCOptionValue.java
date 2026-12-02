@@ -39,6 +39,7 @@ import jdk.graal.compiler.options.OptionsContainer;
 public enum GCOptionValue {
     Serial("serial"),
     Epsilon("epsilon"),
+    Parallel("parallel"),
     G1("G1");
 
     private static UnmodifiableEconomicSet<String> supportedValues = null;

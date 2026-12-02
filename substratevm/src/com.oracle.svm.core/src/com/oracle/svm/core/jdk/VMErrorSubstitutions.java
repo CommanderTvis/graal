@@ -26,17 +26,26 @@ package com.oracle.svm.core.jdk;
 
 import static com.oracle.svm.guest.staging.core.heap.RestrictHeapAccess.Access.NO_ALLOCATION;
 
+import org.graalvm.nativeimage.CurrentIsolate;
 import org.graalvm.nativeimage.ImageSingletons;
+import org.graalvm.nativeimage.Isolate;
+import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.LogHandler;
 import org.graalvm.nativeimage.Platforms;
 import org.graalvm.nativeimage.c.function.CodePointer;
 import org.graalvm.nativeimage.impl.InternalPlatform;
+import org.graalvm.word.Pointer;
+import org.graalvm.word.impl.Word;
 
 import com.oracle.svm.shared.NeverInline;
 import com.oracle.svm.core.SubstrateDiagnostics;
 import com.oracle.svm.core.annotate.AnnotateOriginal;
 import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
+import com.oracle.svm.core.graal.snippets.CEntryPointSnippets;
+import com.oracle.svm.core.threadlocal.VMThreadLocalSupport;
+import com.oracle.svm.guest.staging.core.UnmanagedMemoryUtil;
+import com.oracle.svm.guest.staging.core.graal.stackvalue.UnsafeLateStackValue;
 import com.oracle.svm.guest.staging.core.heap.RestrictHeapAccess;
 import com.oracle.svm.core.log.CoreLogSupport;
 import com.oracle.svm.guest.staging.log.Log;
@@ -150,9 +159,32 @@ public class VMErrorSubstitutions {
     @Uninterruptible(reason = "Allow VMError to be used in uninterruptible code.")
     @RestrictHeapAccess(access = NO_ALLOCATION, reason = "Must not allocate in fatal error handling.")
     static RuntimeException shouldNotReachHere(CodePointer callerIP, String msg, Throwable ex) {
+        if (CurrentIsolate.getCurrentThread().isNull() && KnownIntrinsics.heapBase().isNonNull()) {
+            shouldNotReachHereInUnattachedThread(callerIP, msg, ex);
+        }
         SafepointBehavior.preventSafepoints();
         StackOverflowCheck.singleton().disableStackOverflowChecksForFatalError();
 
+        VMErrorSubstitutions.shutdown(callerIP, msg, ex);
+        throw UnreachableNode.unreachable();
+    }
+
+    /**
+     * Fatal error handling needs thread-local state. Threads that have the heap base of an isolate
+     * but no isolate thread, such as the worker threads of the parallel GC, get one on the stack,
+     * the same way as in the segfault handler.
+     */
+    @NeverInline("The stack memory of the isolate thread must remain valid until the process exits.")
+    @Uninterruptible(reason = "Allow VMError to be used in uninterruptible code.")
+    @RestrictHeapAccess(access = NO_ALLOCATION, reason = "Must not allocate in fatal error handling.")
+    private static void shouldNotReachHereInUnattachedThread(CodePointer callerIP, String msg, Throwable ex) {
+        int size = VMThreadLocalSupport.singleton().sizeOfIsolateThread();
+        IsolateThread thread = UnsafeLateStackValue.get(size);
+        UnmanagedMemoryUtil.fill((Pointer) thread, Word.unsigned(size), (byte) 0);
+        CEntryPointSnippets.initializeIsolateThreadForCrashHandler((Isolate) KnownIntrinsics.heapBase(), thread);
+
+        SafepointBehavior.preventSafepoints();
+        StackOverflowCheck.singleton().disableStackOverflowChecksForFatalError();
         VMErrorSubstitutions.shutdown(callerIP, msg, ex);
         throw UnreachableNode.unreachable();
     }

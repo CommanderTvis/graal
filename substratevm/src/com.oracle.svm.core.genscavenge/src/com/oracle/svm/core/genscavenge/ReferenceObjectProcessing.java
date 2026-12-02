@@ -39,6 +39,7 @@ import org.graalvm.word.impl.Word;
 
 import com.oracle.svm.guest.staging.core.hub.DynamicHub;
 import com.oracle.svm.shared.config.ObjectLayout;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.genscavenge.remset.RememberedSet;
 import com.oracle.svm.guest.staging.core.heap.Heap;
 import com.oracle.svm.guest.staging.core.heap.ObjectHeader;
@@ -47,14 +48,25 @@ import com.oracle.svm.core.heap.ReferenceInternals;
 import com.oracle.svm.guest.staging.core.graal.KnownIntrinsics;
 import com.oracle.svm.guest.staging.core.metaspace.Metaspace;
 import com.oracle.svm.guest.staging.SubstrateGCOptions;
+import com.oracle.svm.guest.staging.core.jdk.UninterruptibleUtils;
 import com.oracle.svm.shared.AlwaysInline;
 import com.oracle.svm.shared.Uninterruptible;
 import com.oracle.svm.shared.util.UnsignedUtils;
+
+import jdk.internal.misc.Unsafe;
 
 /** Discovers and handles {@link Reference} objects during garbage collection. */
 final class ReferenceObjectProcessing {
     /** Head of the linked list of discovered references that need to be revisited. */
     private static Reference<?> rememberedRefsList;
+
+    /**
+     * With the parallel GC, the GC threads discover references concurrently, so they add them to
+     * this list with atomic operations. The list is moved to {@link #rememberedRefsList} before the
+     * references are processed.
+     */
+    private static final UninterruptibleUtils.AtomicReference<Reference<?>> parallelRememberedRefsList = new UninterruptibleUtils.AtomicReference<>();
+    private static final Unsafe UNSAFE = Unsafe.getUnsafe();
 
     /**
      * For a {@link SoftReference}, the longest duration after its last access to keep its referent
@@ -115,16 +127,24 @@ final class ReferenceObjectProcessing {
             // Referents in memory spaces that are not reclaimed do not need to be processed.
             return;
         }
-        if (maybeUpdateForwardedReference(dr, referentAddr)) {
+        /*
+         * Read the header of the referent only once, together with the forwarding reference: with
+         * the parallel GC, another GC thread can forward the referent at any time, and a forwarded
+         * object must not be used as an object.
+         */
+        ObjectHeaderImpl ohi = ObjectHeaderImpl.getObjectHeaderImpl();
+        long referentHeaderBytes = ObjectHeaderImpl.readEightHeaderBytes(referentAddr);
+        UnsignedWord referentHeader = ObjectHeaderImpl.headerFromEightHeaderBytes(referentHeaderBytes);
+        if (ObjectHeaderImpl.isForwardedHeader(referentHeader)) {
             // Some other object had a strong reference to the referent, so the referent was already
-            // promoted. The call above updated the reference object so that it now points to the
-            // promoted object.
+            // promoted. Update the reference object so that it now points to the promoted object.
+            ReferenceInternals.setReferent(dr, ohi.getForwardedObjectFromEightHeaderBytes(referentHeaderBytes));
             return;
         }
-        Object refObject = referentAddr.toObjectNonNull();
-        if (willSurviveThisCollection(refObject)) {
+        if (willSurviveThisCollection(referentAddr, referentHeader)) {
             // Either an object that got promoted without being moved or an object in the old gen.
-            RememberedSet.get().updateCardIfNecessaryInGC(dr, refObject, getReferentFieldAddress(dr));
+            // Such an object is never forwarded.
+            RememberedSet.get().updateCardIfNecessaryInGC(dr, referentAddr.toObjectNonNull(), getReferentFieldAddress(dr));
             return;
         }
         if (!areAllSoftReferencesWeak() && dr instanceof SoftReference) {
@@ -147,10 +167,48 @@ final class ReferenceObjectProcessing {
         // lets add the reference to the list of remembered references. All remembered references
         // are revisited after the GC finished promoting all strongly reachable objects.
 
+        if (ParallelGC.isEnabled()) {
+            rememberParallel(dr);
+            return;
+        }
+
         // null link means undiscovered, avoid for the last node with a cyclic reference
         Reference<?> next = (rememberedRefsList != null) ? rememberedRefsList : dr;
         ReferenceInternals.setNextDiscovered(dr, next);
         rememberedRefsList = dr;
+    }
+
+    @AlwaysInline("GC performance")
+    @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
+    private static void rememberParallel(Reference<?> dr) {
+        /*
+         * Memory ordering: the claim and the list head are updated with volatile compare-and-swaps
+         * (acquire and release on AArch64). The list is only read by the GC thread after the
+         * parallel phase, which ends with a hand-off through the parallel GC's mutex.
+         */
+        /*
+         * Claim the reference first, so that it is linked into the list only once even if several
+         * threads visit it. Linking it twice would cut off the rest of the list.
+         */
+        if (!UNSAFE.compareAndSetReference(dr, ReferenceInternals.getNextDiscoveredFieldOffset(), null, dr)) {
+            return;
+        }
+        Reference<?> expected;
+        do {
+            expected = parallelRememberedRefsList.get();
+            // null link means undiscovered, avoid for the last node with a cyclic reference
+            ReferenceInternals.setNextDiscovered(dr, expected != null ? expected : dr);
+        } while (!parallelRememberedRefsList.compareAndSet(expected, dr));
+    }
+
+    /** Moves the references that the GC threads discovered to {@link #rememberedRefsList}. */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    private static void takeParallelRememberedRefs() {
+        Reference<?> discovered = parallelRememberedRefsList.getAndSet(null);
+        if (discovered != null) {
+            assert rememberedRefsList == null;
+            rememberedRefsList = discovered;
+        }
     }
 
     /**
@@ -160,6 +218,9 @@ final class ReferenceObjectProcessing {
      * @return a list of those references which are pending to be added to a {@link ReferenceQueue}.
      */
     static Reference<?> processRememberedReferences() {
+        if (ParallelGC.isEnabled()) {
+            takeParallelRememberedRefs();
+        }
         Reference<?> pendingHead = null;
         Reference<?> current = rememberedRefsList;
         rememberedRefsList = null;
@@ -250,7 +311,15 @@ final class ReferenceObjectProcessing {
 
     @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
     private static boolean willSurviveThisCollection(Object obj) {
-        if (ObjectHeaderImpl.isMarked(obj)) {
+        Pointer ptr = Word.objectToUntrackedPointer(obj);
+        return willSurviveThisCollection(ptr, ObjectHeaderImpl.getObjectHeaderImpl().readHeaderFromPointer(ptr));
+    }
+
+    /** {@code header} is the header of the object at {@code ptr}, which is not forwarded. */
+    @Uninterruptible(reason = "Called from uninterruptible code.", mayBeInlined = true)
+    private static boolean willSurviveThisCollection(Pointer ptr, UnsignedWord header) {
+        assert !ObjectHeaderImpl.isForwardedHeader(header);
+        if (ObjectHeaderImpl.isMarkedHeader(header)) {
             // Note that marking is also used in copying collections in chunks with pinned objects.
             return true;
         }
@@ -258,7 +327,7 @@ final class ReferenceObjectProcessing {
             // Note that when processing for enqueuing, mark status of objects is already cleared.
             return false;
         }
-        HeapChunk.Header<?> chunk = HeapChunk.getEnclosingHeapChunk(obj);
+        HeapChunk.Header<?> chunk = HeapChunk.getEnclosingHeapChunk(ptr, header);
         Space space = HeapChunk.getSpace(chunk);
         return space.isToSpace() || space.isCompactingOldSpace();
     }
@@ -266,6 +335,9 @@ final class ReferenceObjectProcessing {
     @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
     static void updateForwardedRefs() {
         assert SerialGCOptions.useCompactingOldGen();
+        if (ParallelGC.isEnabled()) {
+            takeParallelRememberedRefs();
+        }
 
         Reference<?> current = rememberedRefsList;
         while (current != null) {

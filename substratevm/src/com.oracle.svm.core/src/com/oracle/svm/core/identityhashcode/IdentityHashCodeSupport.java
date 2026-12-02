@@ -109,6 +109,15 @@ public final class IdentityHashCodeSupport {
     public static int computeHashCodeFromAddress(Object obj) {
         Word address = Word.objectToUntrackedWord(obj);
         long salt = Heap.getHeap().getIdentityHashSalt(obj);
+        return computeHashCodeFromAddress(address, salt);
+    }
+
+    /**
+     * Computes the identity hash code from an address and the salt of the heap chunk at that
+     * address. The parallel GC uses this method for objects that another thread may have forwarded.
+     */
+    @Uninterruptible(reason = "Prevent a GC interfering with the object's identity hash state.")
+    public static int computeHashCodeFromAddress(Word address, long salt) {
         SignedWord salted = Word.signed(salt).xor(address);
         int hash = mix32(salted.rawValue()) >>> 1; // shift: ensure positive, same as on HotSpot
         return (hash == 0) ? 1 : hash; // ensure nonzero

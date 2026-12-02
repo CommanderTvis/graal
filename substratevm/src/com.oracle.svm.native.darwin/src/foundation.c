@@ -48,3 +48,18 @@ char *systemVersionPlatform(void) {
 char *systemVersionPlatformFallback(void) {
     return systemVersionPlatformImpl(@"/System/Library/CoreServices/SystemVersion.plist");
 }
+
+// Adapted from ParkEventLoop in JLI's java_md_macosx.m
+static void dummyTimer(CFRunLoopTimerRef timer, void *info) {}
+
+void svm_parkMainRunLoop(void) {
+    // The run loop needs at least one source, and 1e20 is pretty far into the future.
+    CFRunLoopTimerRef t = CFRunLoopTimerCreate(kCFAllocatorDefault, 1.0e20, 0.0, 0, 0, dummyTimer, NULL);
+    CFRunLoopAddTimer(CFRunLoopGetCurrent(), t, kCFRunLoopDefaultMode);
+    CFRelease(t);
+
+    int32_t result;
+    do {
+        result = CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0e20, false);
+    } while (result != kCFRunLoopRunFinished);
+}

@@ -25,7 +25,6 @@
 package com.oracle.svm.core.genscavenge;
 
 import static com.oracle.svm.guest.staging.core.graal.KnownIntrinsics.readCallerStackPointer;
-import static com.oracle.svm.shared.Uninterruptible.CALLED_FROM_UNINTERRUPTIBLE_CODE;
 import static com.oracle.svm.shared.Uninterruptible.CORE_GC_CODE;
 
 import org.graalvm.nativeimage.IsolateThread;
@@ -43,10 +42,13 @@ import com.oracle.svm.core.genscavenge.compacting.CompactingVisitor;
 import com.oracle.svm.core.genscavenge.compacting.ObjectFixupVisitor;
 import com.oracle.svm.core.genscavenge.compacting.ObjectMoveInfo;
 import com.oracle.svm.core.genscavenge.compacting.ObjectRefFixupVisitor;
+import com.oracle.svm.core.genscavenge.compacting.ParallelCompactingVisitor;
+import com.oracle.svm.core.genscavenge.compacting.ParallelCompactionPlan;
 import com.oracle.svm.core.genscavenge.compacting.PlanningVisitor;
 import com.oracle.svm.core.genscavenge.compacting.RuntimeCodeCacheFixupWalker;
 import com.oracle.svm.core.genscavenge.compacting.SweepingVisitor;
 import com.oracle.svm.core.genscavenge.metaspace.MetaspaceImpl;
+import com.oracle.svm.core.genscavenge.parallel.ParallelGC;
 import com.oracle.svm.core.genscavenge.remset.BrickTable;
 import com.oracle.svm.core.genscavenge.remset.RememberedSet;
 import com.oracle.svm.core.code.RuntimeCodeInstallation;
@@ -115,8 +117,11 @@ final class CompactingOldGeneration extends OldGeneration {
     private final PlanningVisitor planningVisitor = new PlanningVisitor(space);
     private final ObjectRefFixupVisitor refFixupVisitor = new ObjectRefFixupVisitor();
     private final ObjectFixupVisitor fixupVisitor = new ObjectFixupVisitor(refFixupVisitor);
+    private final ObjectFixupVisitor parallelFixupVisitor = ParallelGC.isEnabled() ? new ObjectFixupVisitor(refFixupVisitor, true) : null;
     private final CompactingVisitor compactingVisitor = new CompactingVisitor();
     private final SweepingVisitor sweepingVisitor = new SweepingVisitor();
+    private final ParallelCompactionPlan parallelPlan = ParallelGC.isEnabled() ? new ParallelCompactionPlan() : null;
+    private final ParallelCompactingVisitor parallelCompactingVisitor = ParallelGC.isEnabled() ? new ParallelCompactingVisitor() : null;
     private final RuntimeCodeCacheFixupWalker runtimeCodeCacheFixupWalker = new RuntimeCodeCacheFixupWalker(refFixupVisitor);
 
     @Platforms(Platform.HOSTED_ONLY.class)
@@ -175,6 +180,10 @@ final class CompactingOldGeneration extends OldGeneration {
         Word header = oh.readHeaderFromObject(original);
         if (ObjectHeaderImpl.isMarkedHeader(header)) {
             return original;
+        }
+        if (ParallelGC.isEnabled() && ObjectHeaderImpl.isForwardedHeader(header)) {
+            /* Another GC thread just copied the object to add an identity hash code field. */
+            return ObjectHeaderImpl.getObjectHeaderImpl().getForwardedObject(Word.objectToUntrackedPointer(original), header);
         }
         Object result = original;
         if (ObjectHeaderImpl.isIdentityHashFieldOptional() && ObjectHeaderImpl.hasIdentityHashFromAddressInline(header)) {
@@ -255,18 +264,65 @@ final class CompactingOldGeneration extends OldGeneration {
 
     @Uninterruptible(reason = CORE_GC_CODE)
     private void planCompaction() {
+        if (ParallelGC.isEnabled() && parallelPlan.allocate(space)) {
+            /*
+             * Like the summary phase of HotSpot's PSParallelCompact: the GC threads find the live
+             * object sequences of all chunks in parallel, which requires walking all objects. Then
+             * this thread assigns the new addresses in list order by following the links between
+             * sequences, which gives the same result as the sequential planning.
+             */
+            ParallelGC.singleton().planInParallel(parallelPlan);
+            planningVisitor.init(parallelPlan);
+            for (int i = 0; i < parallelPlan.getCount(); i++) {
+                planningVisitor.assignNewAddresses(parallelPlan.getChunk(i), i);
+            }
+            ParallelGC.singleton().relocateInParallel(parallelPlan);
+            return;
+        }
         planningVisitor.init();
         space.walkAlignedHeapChunks(planningVisitor);
+    }
+
+    /** Called by the threads of the parallel GC during {@link #planCompaction}. */
+    @Uninterruptible(reason = CORE_GC_CODE)
+    void planChunkInParallel(int index) {
+        planningVisitor.findObjectSequences(parallelPlan, index);
+    }
+
+    /** Called by the threads of the parallel GC during {@link #planCompaction}. */
+    @Uninterruptible(reason = CORE_GC_CODE)
+    void relocateChunkInParallel(int index) {
+        PlanningVisitor.relocate(parallelPlan.getChunk(index), parallelPlan.getRelocationBase(index));
+    }
+
+    /**
+     * Called by the threads of the parallel GC during {@link #compact}, for the chunks in list
+     * order: moves the objects of a chunk once the chunks that they move to have been evacuated.
+     */
+    @Uninterruptible(reason = CORE_GC_CODE)
+    void compactChunkInParallel(int index) {
+        AlignedHeapChunk.AlignedHeader chunk = parallelPlan.getChunk(index);
+        parallelPlan.awaitTargets(index);
+        if (GCImpl.getGCImpl().mustSweep(chunk, space)) {
+            ObjectMoveInfo.visit(chunk, sweepingVisitor);
+        } else {
+            ObjectMoveInfo.visit(chunk, parallelCompactingVisitor);
+        }
+        parallelPlan.markDone(index);
     }
 
     @Uninterruptible(reason = CORE_GC_CODE)
     private void fixupReferencesBeforeCompaction(ChunkReleaser chunkReleaser, Timers timers) {
         Timer oldFixupAlignedChunksTimer = timers.oldFixupAlignedChunks.start();
         try {
-            AlignedHeapChunk.AlignedHeader aChunk = space.getFirstAlignedHeapChunk();
-            while (aChunk.isNonNull()) {
-                ObjectMoveInfo.walkObjectsForFixup(aChunk, space, fixupVisitor);
-                aChunk = HeapChunk.getNext(aChunk);
+            if (ParallelGC.isEnabled()) {
+                fixupAlignedChunksInParallel();
+            } else {
+                AlignedHeapChunk.AlignedHeader aChunk = space.getFirstAlignedHeapChunk();
+                while (aChunk.isNonNull()) {
+                    ObjectMoveInfo.walkObjectsForFixup(aChunk, space, fixupVisitor);
+                    aChunk = HeapChunk.getNext(aChunk);
+                }
             }
         } finally {
             oldFixupAlignedChunksTimer.stop();
@@ -332,6 +388,27 @@ final class CompactingOldGeneration extends OldGeneration {
     }
 
     @Uninterruptible(reason = CORE_GC_CODE)
+    private void fixupAlignedChunksInParallel() {
+        AlignedHeapChunk.AlignedHeader aChunk = space.getFirstAlignedHeapChunk();
+        while (aChunk.isNonNull()) {
+            ObjectMoveInfo.initializeFirstObjectTable(aChunk);
+            aChunk = HeapChunk.getNext(aChunk);
+        }
+        ParallelGC.singleton().fixupInParallel(space.getFirstAlignedHeapChunk());
+
+        GCImpl gc = GCImpl.getGCImpl();
+        while (gc.hasDeferredObjects()) {
+            fixupVisitor.visitObject(gc.popDeferredObject());
+        }
+    }
+
+    /** Called by a thread of the parallel GC. */
+    @Uninterruptible(reason = CORE_GC_CODE)
+    void fixupChunkInParallel(AlignedHeapChunk.AlignedHeader chunk) {
+        ObjectMoveInfo.walkObjectsForFixupAfterTableInitialization(chunk, space, parallelFixupVisitor);
+    }
+
+    @Uninterruptible(reason = CORE_GC_CODE)
     private void fixupImageHeapRoots(ImageHeapInfo info) {
         if (HeapImpl.usesImageHeapCardMarking()) {
             // Note that cards have already been cleaned and roots re-marked during the initial scan
@@ -383,17 +460,26 @@ final class CompactingOldGeneration extends OldGeneration {
         GCImpl.walkStackRoots(refFixupVisitor, sp, false);
     }
 
-    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    @Uninterruptible(reason = CORE_GC_CODE)
     private void compact(Timers timers) {
-        AlignedHeapChunk.AlignedHeader chunk = space.getFirstAlignedHeapChunk();
-        while (chunk.isNonNull()) {
-            if (GCImpl.getGCImpl().mustSweep(chunk, space)) {
-                ObjectMoveInfo.visit(chunk, sweepingVisitor);
-            } else {
-                compactingVisitor.init(chunk);
-                ObjectMoveInfo.visit(chunk, compactingVisitor);
+        AlignedHeapChunk.AlignedHeader chunk;
+        if (ParallelGC.isEnabled() && parallelPlan.isAllocated()) {
+            ParallelGC.singleton().compactInParallel(parallelPlan);
+            for (int i = 0; i < parallelPlan.getCount(); i++) {
+                HeapChunk.setTopPointer(parallelPlan.getChunk(i), parallelPlan.getFinalTop(i));
             }
-            chunk = HeapChunk.getNext(chunk);
+            parallelPlan.free();
+        } else {
+            chunk = space.getFirstAlignedHeapChunk();
+            while (chunk.isNonNull()) {
+                if (GCImpl.getGCImpl().mustSweep(chunk, space)) {
+                    ObjectMoveInfo.visit(chunk, sweepingVisitor);
+                } else {
+                    compactingVisitor.init(chunk);
+                    ObjectMoveInfo.visit(chunk, compactingVisitor);
+                }
+                chunk = HeapChunk.getNext(chunk);
+            }
         }
 
         Timer oldCompactionRememberedSetsTimer = timers.oldCompactionRememberedSets.start();

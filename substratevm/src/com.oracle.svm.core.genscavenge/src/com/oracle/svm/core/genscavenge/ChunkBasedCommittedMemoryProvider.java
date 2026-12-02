@@ -29,6 +29,7 @@ import static com.oracle.svm.shared.Uninterruptible.CALLED_FROM_UNINTERRUPTIBLE_
 import org.graalvm.nativeimage.ImageSingletons;
 import org.graalvm.word.Pointer;
 import org.graalvm.word.PointerBase;
+import org.graalvm.nativeimage.c.type.WordPointer;
 import org.graalvm.word.UnsignedWord;
 import org.graalvm.word.impl.Word;
 
@@ -78,6 +79,21 @@ public abstract class ChunkBasedCommittedMemoryProvider extends AbstractCommitte
             throw ALIGNED_CHUNK_COMMIT_FAILED;
         }
         return result;
+    }
+
+    /**
+     * Like {@link #allocateAlignedChunk}, but returns the exception instead of throwing it, for
+     * threads that cannot unwind exceptions (the worker threads of the parallel GC, which have no
+     * isolate thread). On success, writes the chunk to {@code result} and returns null.
+     */
+    @Uninterruptible(reason = CALLED_FROM_UNINTERRUPTIBLE_CODE, mayBeInlined = true)
+    HeapChunkAllocationException tryAllocateAlignedChunk(UnsignedWord nbytes, UnsignedWord alignment, WordPointer result) {
+        Pointer chunk = allocate(nbytes, alignment, false, NmtCategory.JavaHeap);
+        if (chunk.isNull()) {
+            return ALIGNED_CHUNK_COMMIT_FAILED;
+        }
+        result.write(chunk);
+        return null;
     }
 
     /**
